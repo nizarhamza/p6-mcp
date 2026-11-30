@@ -75,7 +75,7 @@ def test_schedule_state_note_only_when_needed(demo):
                                                                  "edited_since_last_schedule", "note"])
     words = demo.call("p6_compare_projects", project="DEMO-A", explain=True)["schedule_state"]["note"]
     assert words.startswith("Dates, float and paths come from the last F9 in P6.") and "p6_edit_log" in words
-    demo.apply("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=12)
+    demo.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "remaining_days": 12}])
     st = demo.call("p6_critical_path", project="DEMO-A")["schedule_state"]
     assert st["stale"] is True and "press F9" in st["note"]
     con = sqlite3.connect(demo.db)

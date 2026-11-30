@@ -13,7 +13,7 @@ def task(p6, code):
 
 
 def test_batch_updates_several_activities_in_one_commit(p6):
-    items = [{"task_code": "A1020", "remaining_duration_days": 12},
+    items = [{"task_code": "A1020", "remaining_days": 12},
              {"task_code": "A1030", "task_name": "Renamed", "physical_pct": 10},
              {"task_code": "A1040", "actual_start": "2026-02-23"}]
     dry = p6.call("p6_update_activities", project="DEMO-A", items=items)
@@ -33,8 +33,8 @@ def test_batch_updates_several_activities_in_one_commit(p6):
 
 
 def test_batch_is_all_or_nothing(p6):
-    items = [{"task_code": "A1020", "remaining_duration_days": 12},
-             {"task_code": "NOPE", "remaining_duration_days": 1},
+    items = [{"task_code": "A1020", "remaining_days": 12},
+             {"task_code": "NOPE", "remaining_days": 1},
              {"task_code": "A1030", "actual_start": "2026-04-01"},  # after the data date
              {"task_code": "A1040", "bogus": 1},
              {"task_code": "A1050"}]  # nothing to change
@@ -48,17 +48,17 @@ def test_batch_is_all_or_nothing(p6):
         p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020"}] * 501)
 
 
-def test_single_tool_keeps_its_answers(p6):
-    res = p6.call("p6_update_activity", project="DEMO-A", task_code="A1020")
-    assert res.pop("deprecations") == ["p6_update_activity is removed in 4.0: use p6_update_activities with "
-                                       "items=[...] (one item for a single edit)."]
-    assert res == {"applied": False, "error": "Nothing to change."}
-    with pytest.raises(ValueError, match="duration must be 0 or more"):
-        p6.call("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=-1)
-    dry = p6.call("p6_update_activity", project="DEMO-A", task_code="A1030", actual_start="2026-04-01",
-                  allow_after_data_date=True)
-    assert dry["would_do"][0] == "A1030: actual start -> 2026-04-01 08:00:00 (In Progress)"
-    assert any(x.startswith("Note: actual_start 2026-04-01 08:00:00 is after the data date") for x in dry["would_do"])
+def test_one_item_batch_keeps_the_single_edit_answers(p6):
+    res = p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020"}])
+    assert res["would_refuse"] and "Nothing to change" in res["items"][0]["error"]
+    res = p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "remaining_days": -1}])
+    assert res["would_refuse"] and "duration must be 0 or more" in res["items"][0]["error"]
+    dry = p6.call("p6_update_activities", project="DEMO-A", items=[
+        {"task_code": "A1030", "actual_start": "2026-04-01", "allow_after_data_date": True}])
+    assert not dry["would_refuse"]
+    assert dry["would_do"][0] == "Update 1 activity"
+    assert "A1030: actual start -> 2026-04-01 08:00:00 (In Progress)" in dry["would_do"][1]
+    assert any("Note: actual_start 2026-04-01 08:00:00 is after the data date" in x for x in dry["would_do"])
 
 
 def revert(p6, changes):
@@ -79,13 +79,16 @@ def test_revert_gives_back_the_pulled_values_and_nets_to_nothing(p6):
     links = p6.sql("SELECT task_pred_id, pred_task_id, task_id, pred_type, lag_hr_cnt FROM TASKPRED ORDER BY 1")
     code = dict(p6.sql("SELECT task_id, task_code FROM TASK"))
     upd, gone = links[0], links[1]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=12, task_name="X")
-    p6.apply("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=180)
-    p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code="A1000", successor_code="A1060",
-             rel_type="SS")
-    p6.apply("p6_update_relationship", project="DEMO-A", predecessor_code=code[upd[1]], successor_code=code[upd[2]],
-             lag_days=3)
-    p6.apply("p6_delete_relationship", project="DEMO-A", predecessor_code=code[gone[1]], successor_code=code[gone[2]])
+    p6.apply("p6_update_activities", project="DEMO-A",
+             items=[{"task_code": "A1020", "remaining_days": 12, "task_name": "X"}])
+    p6.apply("p6_update_assignments", project="DEMO-A",
+             items=[{"task_code": "A1020", "resource": "ENG", "budgeted_units": 180}])
+    p6.apply("p6_add_relationships", project="DEMO-A",
+             items=[{"predecessor_code": "A1000", "successor_code": "A1060", "rel_type": "SS"}])
+    p6.apply("p6_update_relationships", project="DEMO-A",
+             items=[{"predecessor_code": code[upd[1]], "successor_code": code[upd[2]], "lag_days": 3}])
+    p6.apply("p6_delete_relationships", project="DEMO-A",
+             pairs=[{"predecessor_code": code[gone[1]], "successor_code": code[gone[2]]}])
     es = lambda: [e for e in p6.s._log_entries() if e["ts"] >= start]  # noqa: E731
     changes = pending.net(es())
     assert sorted((c["table"], c["action"]) for c in changes) == [

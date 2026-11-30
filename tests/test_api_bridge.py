@@ -1,5 +1,6 @@
-"""3.8.0, the bridge to 4.0: deprecation notices (B1 to B7), the 4.0 argument names accepted as aliases, detail= and
-fields= on every activity-row tool (B5 preparation), the Review tool profile (O2) and the published schemas (O1).
+"""The bridge to 4.0: the 4.0 refusals of removed forms (B1, B2), the 3.8.0 deprecation notices still in force (B3
+to B7), the 4.0 argument names accepted as aliases, detail= and fields= on every activity-row tool (B5 preparation),
+the Review tool profile (O2) and the published schemas (O1).
 
 A call with an old form keeps working and gets `deprecations`; a call without one gets exactly what it got before
 (the real-data golden check compares the read tools with 3.7.0 byte for byte)."""
@@ -53,50 +54,67 @@ def renamed(old: str, new: str) -> str:
     return RENAMED.format(old=old, new=new)
 
 
-def singular(tool: str, batch: str) -> str:
-    return deprecations.SINGULAR.format(tool=tool, batch=batch)
+def sdk_error(server, tool: str, args: dict) -> str:
+    """The message of the error a client gets for this call through the SDK."""
+    with pytest.raises(Exception) as e:
+        asyncio.run(server.mcp.call_tool(tool, args))
+    assert type(e.value).__name__ == "ToolError"
+    return str(e.value)
 
 
-# ----------------------------------------------------------------- B1: the confirm alias
+# ----------------------------------------------------------------- B1: the confirm alias, refused in 4.0
 
-def test_confirm_alias_works_with_a_notice_and_dry_run_false_has_none(p6):
+def test_confirm_is_refused_and_writes_nothing(p6):
     args = {"project": "DEMO-A", "items": [{"task_code": "A1020", "task_name": "Renamed once"}]}
     dry = p6.call("p6_update_activities", **args)
     assert "deprecations" not in dry
-    done = p6.call("p6_update_activities", **args, confirm=True, confirmation_token=dry["confirmation_token"])
-    assert done["applied"] is True and done["deprecations"] == [deprecations.CONFIRM]
-    args["items"][0]["task_name"] = "Renamed twice"
+    for value in (True, False):
+        with pytest.raises(ValueError, match="confirm was removed in 4.0: apply a write with dry_run=false"):
+            p6.call("p6_update_activities", **args, confirm=value, confirmation_token=dry["confirmation_token"])
+    assert p6.call("p6_get_activity", project="DEMO-A", task_code="A1020")["task_name"] != "Renamed once"
     done = p6.apply("p6_update_activities", **args)
     assert done["applied"] is True and "deprecations" not in done
 
 
-def test_no_docstring_or_message_teaches_confirm_true(server):
+def test_confirm_is_refused_through_the_sdk_and_left_out_of_the_schema(server, p6):
+    assert all("confirm" not in sc.get("properties", {}) for sc in _schemas(server).values())
+    assert "confirm was removed in 4.0" in sdk_error(server, "p6_update_activities", {
+        "project": "DEMO-A", "items": [{"task_code": "A1020", "task_name": "X"}], "confirm": True})
+
+
+def test_no_docstring_or_message_teaches_confirm(server):
     for name, fn in server.REGISTERED.items():
-        assert "confirm=True" not in (fn.__doc__ or ""), name
+        assert "confirm=" not in (fn.__doc__ or ""), name
     with open(deprecations.__file__.replace("deprecations.py", "locales/tools/fr.json"), encoding="utf-8") as fh:
         fr = json.load(fh)
-    assert [k for k in fr if "confirm=True" in k] == [deprecations.CONFIRM]
+    assert [k for k in fr if "confirm=" in k] == []
 
 
-# ----------------------------------------------------------------- B2: the singular write tools
+# ----------------------------------------------------------------- B2: the singular write tools, removed in 4.0
 
-@pytest.mark.parametrize("tool,batch,kw", [
-    ("p6_add_relationship", "p6_add_relationships", {"predecessor_code": "A1010", "successor_code": "A1050"}),
-    ("p6_update_relationship", "p6_update_relationships", {"predecessor_code": "A1010", "successor_code": "A1020",
-                                                           "lag_days": 1}),
-    ("p6_delete_relationship", "p6_delete_relationships", {"predecessor_code": "A1010", "successor_code": "A1020"}),
-    ("p6_update_activity", "p6_update_activities", {"task_code": "A1020", "task_name": "X"}),
-    ("p6_update_assignment", "p6_update_assignments", {"taskrsrc_id": 999999, "budgeted_units": 1}),
-    ("p6_update_udf", "p6_update_udfs", {"task_code": "A1020", "udf": "Nope", "value": "x"}),
+@pytest.mark.parametrize("tool,batch,arg", [
+    ("p6_add_relationship", "p6_add_relationships", "items"),
+    ("p6_update_relationship", "p6_update_relationships", "items"),
+    ("p6_delete_relationship", "p6_delete_relationships", "pairs"),
+    ("p6_update_activity", "p6_update_activities", "items"),
+    ("p6_update_assignment", "p6_update_assignments", "items"),
+    ("p6_update_udf", "p6_update_udfs", "items"),
 ])
-def test_singular_tools_name_their_batch_tool(p6, tool, batch, kw):
-    try:
-        res = p6.call(tool, project="DEMO-A", **kw)
-    except ValueError:  # an unknown assignment or UDF raises before any result: the notice needs a result
-        assert tool in ("p6_update_assignment", "p6_update_udf")
-        return
-    assert singular(tool, batch) in res["deprecations"]
-    assert "Deprecated, removed in 4.0" in p6.s.REGISTERED[tool].__doc__
+def test_removed_tools_answer_with_their_batch_tool(server, p6, tool, batch, arg):
+    assert tool not in server.REGISTERED and tool not in server.LISTED
+    assert tool not in {t.name for t in asyncio.run(server.mcp.list_tools())}
+    assert sdk_error(server, tool, {"project": "DEMO-A"}) == (
+        f"{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit).")
+
+
+def test_removed_tool_refusal_follows_the_language(server, p6, monkeypatch):
+    monkeypatch.setenv("P6MCP_TOOL_LANGUAGE", "fr")
+    assert sdk_error(server, "p6_update_udf", {}).startswith("p6_update_udf a été supprimé en 4.0 : utilisez "
+                                                           "p6_update_udfs avec items=[...]")
+
+
+def test_an_unknown_tool_still_gets_the_sdk_answer(server, p6):
+    assert "Unknown tool" in sdk_error(server, "p6_nope", {})
 
 
 # ----------------------------------------------------------------- B3: one argument vocabulary
@@ -141,12 +159,6 @@ def test_activity_items_take_original_and_remaining_days(p6):
     both = p6.call("p6_update_activities", project="DEMO-A",
                    items=[{"task_code": "A1020", "original_days": 12, "original_duration_days": 13}])
     assert both["would_refuse"] and "original_days and items[].original_duration_days" in both["items"][0]["error"]
-    single = p6.call("p6_update_activity", project="DEMO-A", task_code="A1020", original_duration_days=12)
-    assert renamed("original_duration_days", "original_days") in single["deprecations"]
-    assert single["would_do"] == p6.call("p6_update_activity", project="DEMO-A", task_code="A1020",
-                                         original_days=12)["would_do"]
-    with pytest.raises(ValueError, match="give original_days only"):
-        p6.call("p6_update_activity", project="DEMO-A", task_code="A1020", original_days=1, original_duration_days=2)
 
 
 def test_new_activities_take_the_4_0_keys(p6):
@@ -363,3 +375,14 @@ def test_rename_helpers():
         return {"x": 1}
     assert deprecations.collecting(old_form) == {"x": 1, "deprecations": ["n"]}
     assert deprecations.collecting(lambda: [1]) == [1]
+
+
+def test_schemas_have_no_null_branch_and_optional_stays_optional(server, p6):
+    s = _schemas(server)
+    assert '{"type":"null"}' not in json.dumps(s, separators=(",", ":"))
+    risk = s["p6_schedule_risk"]
+    assert risk["required"] == ["project"] and "default" not in risk["properties"]["ranges"]
+    assert risk["properties"]["ranges"]["items"] == {"$ref": "#/$defs/RiskRange"}
+    # the SDK still accepts an explicit null for an optional argument
+    res = asyncio.run(server.mcp.call_tool("p6_float_analysis", {"project": "DEMO-A", "limit": 5, "wbs": None}))
+    assert json.loads(res.content[0].text)["project"] == "DEMO-A"

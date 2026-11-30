@@ -1,6 +1,7 @@
 """User defined fields on the synthetic database: p6_list_udfs, the UDF filter and columns of
-p6_query_activities, p6_update_udf / p6_update_udfs (two-step writes, all or nothing batches, refusals)."""
+p6_query_activities, p6_update_udfs (two-step writes, all or nothing batches, refusals)."""
 
+import re
 import sqlite3
 
 import pytest
@@ -57,12 +58,13 @@ def test_filter_and_columns(p6):
 def test_update_udf_two_steps(p6):
     udfs(p6)
     before = p6.hash()
-    dry = p6.call("p6_update_udf", project="DEMO-A", task_code="A1030", udf="Weight", value=1.236)
-    assert dry["dry_run"] and "None -> 1.24" in dry["would_do"][0] and p6.hash() == before, dry
-    res = p6.apply("p6_update_udf", project="DEMO-A", task_code="A1030", udf="Weight", value=1.236)
+    items = [{"task_code": "A1030", "udf": "Weight", "value": 1.236}]
+    dry = p6.call("p6_update_udfs", project="DEMO-A", items=items)
+    assert dry["dry_run"] and "None -> 1.24" in str(dry["would_do"]) and p6.hash() == before, dry
+    res = p6.apply("p6_update_udfs", project="DEMO-A", items=items)
     assert res["applied"] and "stale_projects" not in res and "no F9" in res["next"], res
     assert value(p6, 501, 104) == (None, 1.24, None, 2)
-    res = p6.apply("p6_update_udf", project="DEMO-A", task_code="A1010", udf="Remarks", clear=True)
+    res = p6.apply("p6_update_udfs", project="DEMO-A", items=[{"task_code": "A1010", "udf": "Remarks", "clear": True}])
     assert res["applied"] and value(p6, 502, 102) is None, res
 
 
@@ -89,5 +91,10 @@ def test_batch_all_or_nothing(p6):
 ])
 def test_refusals(p6, kw, why):
     udfs(p6)
-    with pytest.raises(Exception, match=why):
-        p6.call("p6_update_udf", project="DEMO-A", task_code="A1030", **kw)
+    try:
+        dry = p6.call("p6_update_udfs", project="DEMO-A", items=[{"task_code": "A1030", **kw}])
+    except ValueError as e:  # a bad value may still raise before any result
+        assert re.search(why, str(e)), e
+        return
+    assert dry["would_refuse"] and "confirmation_token" not in dry, dry
+    assert re.search(why, " ".join(i.get("error", "") for i in dry["items"])), dry

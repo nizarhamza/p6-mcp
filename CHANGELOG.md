@@ -5,6 +5,29 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+4.0 "Consistent": breaking changes announced in 3.8.0 (README, Coming in 4.0). Each removed form is refused for one
+release with its replacement in the message.
+
+### Removed
+
+- B1: the `confirm` argument of the write tools (hidden alias of `dry_run=false` since 3.4.0). A call that still passes
+  it is refused: "confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its dry
+  run." Nothing is written. Migration: apply with `dry_run=false` and the `confirmation_token` of the dry run.
+- B2: the six singular write tools `p6_add_relationship`, `p6_update_relationship`, `p6_delete_relationship`,
+  `p6_update_activity`, `p6_update_assignment`, `p6_update_udf` (72 tools instead of 78). A client that still calls
+  one gets a refusal naming the batch tool ("p6_update_activity was removed in 4.0: use p6_update_activities with
+  items=[...] (one entry for a single edit)."), locally and remotely. Migration: a single edit is a batch with one
+  item (`pairs=[...]` for `p6_delete_relationships`); the batch tools take the same keys and rules.
+
+### Changed
+
+- Smaller tool list (O1, first part): the published input schemas leave out the null branch of optional parameters
+  (`anyOf [X, null]` becomes X, `default: null` goes; optional parameters stay out of `required`, and an explicit null
+  is still accepted). With B2 the full tool list (full profile, writes on) is 140,495 bytes of compact JSON instead
+  of 156,895 in 3.8.0. The shorter descriptions come with the brief rows (B5).
+- A skill that names a removed tool (your own skills, shared skills) is reported with the migration note in the skill
+  checks of Settings and the shop instead of "unknown tools".
+
 ## [3.8.0] - 2026-11-30
 
 ### Added

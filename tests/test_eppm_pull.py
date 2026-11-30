@@ -249,7 +249,7 @@ def test_server_tools_in_eppm_mode(p6, eppm_env, monkeypatch):
     d = p6.call("p6_diagnose")
     assert d["eppm_mode"]["projects"] == ["DEMO-A"] and "p6_eppm_push" in d["eppm_mode"]["note"]
     assert d["schema"]["label"] == "P6 EPPM working copy" and d["schema"]["writable"] and d["writes"] == "allowed"
-    dry = p6.call("p6_update_activity", project="DEMO-A", task_code="A1000", task_name="x")
+    dry = p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1000", "task_name": "x"}])
     assert dry["confirmation_token"] and "P6 must be closed" not in dry["next"]  # P6 never opens the copy
     vault.clear()
     with pytest.raises(ValueError, match="No P6 password is stored"):
@@ -329,7 +329,7 @@ def test_local_edits_become_pending_changes(p6, eppm_env, monkeypatch):
     monkeypatch.setattr("p6mcp.eppm.sql.driver_module", lambda d: e["driver"])
     p6.set(data_source="eppm", eppm_profiles=[e["profile"]], eppm_active="srv")
     with pytest.raises(RuntimeError, match="no project pulled"):
-        p6.call("p6_update_activity", project="DEMO-A", task_code="A1000", task_name="x")
+        p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1000", "task_name": "x"}])
     p6.call("p6_eppm_pull", projects=["DEMO-A"])
     wc = store.store_path("srv")
     assert os.path.basename(wc) == "eppm_srv.db"
@@ -337,12 +337,13 @@ def test_local_edits_become_pending_changes(p6, eppm_env, monkeypatch):
     a, b, c = codes[0], codes[1], codes[-1]
     before_golden = rows(e["golden"], "SELECT task_name FROM TASK ORDER BY task_id")
 
-    res = p6.apply("p6_update_activity", project="DEMO-A", task_code=a, task_name="Renamed locally")
+    res = p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "task_name": "Renamed locally"}])
     assert res["applied"] and "nothing is sent to the P6 EPPM server" in res["next"]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=b, task_name="Changed then reverted")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": b, "task_name": "Changed then reverted"}])
     old_b = before_golden[1][0]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=b, task_name=old_b)  # back: drops out
-    added = p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code=a, successor_code=c, rel_type="SS")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": b, "task_name": old_b}])  # back: drops out
+    added = p6.apply("p6_add_relationships", project="DEMO-A",
+                     items=[{"predecessor_code": a, "successor_code": c, "rel_type": "SS"}])
     assert added["applied"]
     new_id = rows(wc, "SELECT MAX(task_pred_id) FROM TASKPRED")[0][0]
     assert new_id >= store.LOCAL_ID_BASE  # a local id, above every server ObjectId
@@ -357,7 +358,8 @@ def test_local_edits_become_pending_changes(p6, eppm_env, monkeypatch):
     ids = dict(rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2"))
     assert cre["refs"] == {"task_id": ids[c], "pred_task_id": ids[a], "pred_proj_id": 2}  # what the push sends
     # created then deleted locally: nothing left to send
-    p6.apply("p6_delete_relationship", project="DEMO-A", predecessor_code=a, successor_code=c, current_type="SS")
+    p6.apply("p6_delete_relationships", project="DEMO-A",
+             pairs=[{"predecessor_code": a, "successor_code": c, "rel_type": "SS"}])
     assert p6.call("p6_eppm_status", check_server=False)["pending"]["count"] == 1
     # the golden database (the "server" here) never changed
     assert rows(e["golden"], "SELECT task_name FROM TASK ORDER BY task_id") == before_golden

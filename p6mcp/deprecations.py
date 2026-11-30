@@ -1,4 +1,8 @@
-"""Deprecation notices of 3.8.0, the bridge to 4.0 (plan items B1 to B8).
+"""Deprecation notices of 3.8.0, the bridge to 4.0 (plan items B1 to B8), and the 4.0 refusals of the removed forms.
+
+4.0 refuses, for one release, each form it removed, with the replacement in the message: the `confirm` argument
+(CONFIRM_REMOVED, in registry._gated) and the singular write tools (REMOVED_TOOLS, answered by registry.refuse_removed
+for a client that still calls one). The 3.8.0 notices below stay for the forms 4.0 has not removed yet.
 
 A call that uses a form 4.0 removes (the `confirm` alias, a singular write tool, an argument or item key renamed in
 4.0, such as sample_size for limit, p6_health_check_compare) still works and gets a `deprecations` key in its
@@ -28,11 +32,29 @@ _NOTES: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("p6_depr
 
 RENAMED = "{old} is renamed {new} in 4.0, where {old} stops working: use {new}."
 CONFLICT = "{new} and {old} (its old name) differ: give {new} only."
-CONFIRM = ("confirm=True is removed in 4.0: apply a write with dry_run=false and the confirmation_token of its "
-           "dry run.")
-SINGULAR = ("{tool} is removed in 4.0: use {batch} with items=[...] (one item for a single edit).")
+CONFIRM_REMOVED = ("confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its "
+                   "dry run.")
+TOOL_REMOVED = "{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit)."
+
+# The singular write tools 4.0 removed (B2): name -> (batch tool, its list argument)
+REMOVED_TOOLS: dict[str, tuple[str, str]] = {
+    "p6_add_relationship": ("p6_add_relationships", "items"),
+    "p6_update_relationship": ("p6_update_relationships", "items"),
+    "p6_delete_relationship": ("p6_delete_relationships", "pairs"),
+    "p6_update_activity": ("p6_update_activities", "items"),
+    "p6_update_assignment": ("p6_update_assignments", "items"),
+    "p6_update_udf": ("p6_update_udfs", "items"),
+}
 HC_COMPARE = ("p6_health_check_compare is removed in 4.0: use p6_health_check(project, compare_with=...) with the "
               "same before and after values.")
+
+
+def removed_tool(name: str):
+    """The refusal of a tool 4.0 removed (a Msg naming its replacement), or None for any other name."""
+    if name not in REMOVED_TOOLS:
+        return None
+    batch, arg = REMOVED_TOOLS[name]
+    return _t(TOOL_REMOVED, tool=name, batch=batch, arg=arg)
 
 
 def note(message: str) -> None:

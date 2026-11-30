@@ -468,7 +468,7 @@
  "This database stores neither float paths nor driving_path_flag.": "Cette base n'enregistre ni chemins de marge ni driving_path_flag.",
  "This export belongs to another connection or is already handed over.": "Cet export appartient à une autre connexion ou a déjà été remis.",
  "This file does not look like a P6 Professional database (missing {missing}). Writes are refused.": "Ce fichier ne ressemble pas à une base P6 Professional (il manque {missing}). Les écritures sont refusées.",
- "This relationship already exists, use p6_update_relationship.": "Cette relation existe déjà, utilisez p6_update_relationship.",
+ "This relationship already exists, use p6_update_relationships.": "Cette relation existe déjà, utilisez p6_update_relationships.",
  "This server changed the schedule after that: open P6 and press F9 before trusting them.": "Ce serveur a modifié le planning depuis : ouvrez P6 et appuyez sur F9 avant de vous y fier.",
  "This server changed the schedule after the last F9: open P6 and press F9, then export again.": "Ce serveur a modifié le planning après le dernier F9 : ouvrez P6 et appuyez sur F9, puis exportez de nouveau.",
  "This server has no SQL account: pull by REST (route 'rest'), or add the read-only SQL account in MCP for Primavera P6 Settings (Database).": "Ce serveur n'a pas de compte SQL : récupérez par REST (route 'rest'), ou ajoutez le compte SQL en lecture seule dans les Paramètres de MCP for Primavera P6 (Base de données).",
@@ -664,7 +664,6 @@
  "config.json is unreadable ({path}): {error}": "config.json est illisible ({path}) : {error}",
  "config.json must hold a JSON object ({path})": "config.json doit contenir un objet JSON ({path})",
  "config.json was written by a newer MCP for Primavera P6 (schema_version {version}, this version reads {reads}). Update MCP for Primavera P6.": "config.json a été écrit par une version plus récente de MCP for Primavera P6 (schema_version {version}, cette version lit {reads}). Mettez à jour MCP for Primavera P6.",
- "confirm=True is removed in 4.0: apply a write with dry_run=false and the confirmation_token of its dry run.": "confirm=True est supprimé en 4.0 : appliquez une écriture avec dry_run=false et le confirmation_token de son essai à blanc.",
  "conflict: {what}: {why}": "conflit : {what} : {why}",
  "constraint must be one of {CSTR_TYPES}": "constraint doit être l'une des valeurs {CSTR_TYPES}",
  "constraint must be one of {allowed}": "constraint doit être l'une de {allowed}",
@@ -1096,7 +1095,7 @@
  "{code} has duration type {dt}: P6 would recompute its duration from the units, and this tool never changes durations. Only Fixed Duration types are handled; edit it in P6.": "{code} a le type de durée {dt} : P6 recalculerait sa durée à partir des unités, et cet outil ne modifie jamais les durées. Seuls les types à durée fixe sont pris en charge ; modifiez-la dans P6.",
  "{code} is completed: its remaining units stay 0 (at completion = actual {actual:g}).": "{code} est terminée : ses unités restantes restent à 0 (à terminaison = réel {actual:g}).",
  "{code} is not started and its project links budget and at completion units: give one value (budget {budget:g} and at completion {at_completion:g} differ).": "{code} n'est pas commencée et son projet lie les unités budgétées et à terminaison : donnez une seule valeur (budget {budget:g} et terminaison {at_completion:g} diffèrent).",
- "{code} is not started: set its actual start first (p6_update_activity), then actual units.": "{code} n'est pas commencée : renseignez d'abord son début réel (p6_update_activity), puis les unités réelles.",
+ "{code} is not started: set its actual start first (p6_update_activities), then actual units.": "{code} n'est pas commencée : renseignez d'abord son début réel (p6_update_activities), puis les unités réelles.",
  "{code} {code_type!r}: {before!r} -> cleared": "{code} {code_type!r} : {before!r} -> effacé",
  "{code} {code_type!r}: {before!r} -> {after!r}": "{code} {code_type!r} : {before!r} -> {after!r}",
  "{code} {label!r}: {before!r} -> cleared": "{code} {label!r} : {before!r} -> effacé",
@@ -1311,7 +1310,6 @@
  "{tool} is not available in the Review tool profile. Switch the tool profile to Full in MCP for Primavera P6 Settings, then restart your MCP client.": "{tool} n'est pas disponible dans le profil d'outils Revue. Passez le profil d'outils à Complet dans les Paramètres de MCP for Primavera P6, puis redémarrez votre client MCP.",
  "{tool} is not available on a P6 EPPM working copy: the push to the server supports activity, relationship and assignment edits only. Do it in P6 EPPM, then pull again.": "{tool} n'est pas disponible sur une copie de travail P6 EPPM : l'envoi (push) au serveur ne prend en charge que les modifications d'activités, de relations et d'affectations. Faites-le dans P6 EPPM, puis récupérez à nouveau le projet (pull).",
  "{tool} is not available to remote clients (claude.ai, ChatGPT): it works with files or settings on the PC, or deletes data. Use it from a local client on the PC.": "{tool} n'est pas disponible pour les clients distants (claude.ai, ChatGPT) : il utilise des fichiers ou des paramètres du PC, ou supprime des données. Utilisez-le depuis un client local sur le PC.",
- "{tool} is removed in 4.0: use {batch} with items=[...] (one item for a single edit).": "{tool} est supprimé en 4.0 : utilisez {batch} avec items=[...] (un seul élément pour une seule modification).",
  "{tool} needs file downloads and uploads, which are off for remote clients. Turn on 'Allow file downloads and uploads' in MCP for Primavera P6 Settings (Remote access) on the PC, then restart remote access.": "{tool} a besoin des téléchargements et des envois de fichiers, désactivés pour les clients distants. Activez 'Autoriser les téléchargements et les envois de fichiers' dans les Paramètres de MCP for Primavera P6 (Accès à distance) sur le PC, puis redémarrez l'accès à distance.",
  "{type} {lag:g} d from {code}": "{type} {lag:g} d depuis {code}",
  "{type} {lag:g} d to {code}": "{type} {lag:g} d vers {code}",
@@ -1340,5 +1338,7 @@
  "{where}: the project has no project WBS node": "{where} : le projet n'a pas de nœud WBS de projet",
  "{where}: unknown keys {bad}; keys: {keys}": "{where} : clés inconnues {bad} ; clés : {keys}",
  "{why} Nothing was switched.": "{why} Rien n'a été basculé.",
- "{why}. Fix the list in MCP for Primavera P6 Settings (Database).": "{why}. Corrigez la liste dans les Paramètres de MCP for Primavera P6 (Base de données)."
+ "{why}. Fix the list in MCP for Primavera P6 Settings (Database).": "{why}. Corrigez la liste dans les Paramètres de MCP for Primavera P6 (Base de données).",
+ "{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit).": "{tool} a été supprimé en 4.0 : utilisez {batch} avec {arg}=[...] (une seule entrée pour une modification unique).",
+ "confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its dry run.": "confirm a été supprimé en 4.0 : appliquez une écriture avec dry_run=false et le confirmation_token de son essai à blanc."
 }

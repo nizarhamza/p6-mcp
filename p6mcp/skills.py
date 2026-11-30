@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from p6mcp import policy
+from p6mcp.deprecations import REMOVED_TOOLS
 
 PREFIX = "p6-"  # skill folders are named p6-<name>: p6-weekly-update-review
 
@@ -65,7 +66,7 @@ class Skill:
     def required_tools(self) -> list[str]:
         """Tools that must be offered for the skill to be offered: every tool it names, except, for a skill
         with a spec, a write tool that neither a step nor a p6_x(...) call uses. Such a write tool is only
-        mentioned (an optional follow-up such as "edit it in P6, or with p6_update_activity after the user's
+        mentioned (an optional follow-up such as "edit it in P6, or with p6_update_activities after the user's
         yes") and does not hide a read-only skill when writes are off. A skill without a spec (written by
         hand: "Run p6_import_xer.") needs every tool it names."""
         spec = self.spec_tools()
@@ -227,6 +228,8 @@ def check_skill(item, others: tuple[str, ...] = (), strict: bool = False) -> lis
         if len(title) > MAX_TITLE or not _one_line(title):
             errs.append(f"the title must be one line of at most {MAX_TITLE} characters")
         unknown = [t for t in item_tools(item) if t not in policy.TOOL_KIND]
+        errs += [removed_note(t) for t in unknown if t in REMOVED_TOOLS]
+        unknown = [t for t in unknown if t not in REMOVED_TOOLS]
         if unknown:
             errs.append(f"unknown tools {', '.join(unknown)}: check the spelling (a skill made for a newer "
                         "MCP for Primavera P6 needs that version)")
@@ -348,6 +351,12 @@ def call_params(args: str) -> list[str]:
     return re.findall(r"(\w+)\s*=(?!=)", re.sub(r'"[^"]*"', '""', args))
 
 
+def removed_note(tool: str) -> str:
+    """The migration note of a tool 4.0 removed, for a skill that still names it."""
+    batch, arg = REMOVED_TOOLS[tool]
+    return f"{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit)"
+
+
 def house_problems(skill: Skill, params=None) -> list[str]:
     """Problems of a core skill in its SKILL.md (the app's own comments and the frontmatter fences left out) and
     in every reference file:
@@ -363,6 +372,8 @@ def house_problems(skill: Skill, params=None) -> list[str]:
         if "--" in text:
             out.append(f"{path}: a double hyphen")
         unknown = sorted({t for t in re.findall(r"\bp6_\w+", text) if t not in policy.TOOL_KIND})
+        out += [f"{path}: {removed_note(t)}" for t in unknown if t in REMOVED_TOOLS]
+        unknown = [t for t in unknown if t not in REMOVED_TOOLS]
         if unknown:
             out.append(f"{path}: unknown tools {', '.join(unknown)}")
         for tool, args in tool_calls(text) if params else ():

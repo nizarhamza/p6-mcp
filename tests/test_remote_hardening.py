@@ -56,13 +56,13 @@ def test_tool_calls_are_audited_without_values(p6):
     p6.set(remote_public_host=HOST, remote_allow_writes=True)
     call(p6, "p6_query_activities", token(["p6:read"]), project="DEMO-A", limit=5)
     with pytest.raises(Exception, match="approved read only"):
-        call(p6, "p6_update_activity", token(["p6:read"]), project="DEMO-A", task_code="A1020",
-             remaining_duration_days=12)
+        call(p6, "p6_update_activities", token(["p6:read"]), project="DEMO-A",
+             items=[{"task_code": "A1020", "remaining_days": 12}])
     rows = [r for r in audit.read() if r["event"] == "tool"]
     ok, refused = rows[-2], rows[-1]
     assert ok["tool"] == "p6_query_activities" and ok["result"] == "ok" and ok["app"] == "Claude"
     assert ok["grant"] == "grant-a" and len(ok["args"]) == 16 and ok["chars"] > 0 and ok["ms"] >= 0
-    assert refused["result"] == "refused" and refused["tool"] == "p6_update_activity"
+    assert refused["result"] == "refused" and refused["tool"] == "p6_update_activities"
     text = audit_text()
     assert "DEMO-A" not in text and "A1020" not in text  # a digest, never the values
 
@@ -70,16 +70,16 @@ def test_tool_calls_are_audited_without_values(p6):
 def test_remote_edit_names_its_connection_in_the_edit_log(p6):
     p6.set(remote_public_host=HOST, remote_allow_writes=True)
     tok = token(["p6:read", "p6:write"], grant="grant-w", app="ChatGPT")
-    args = {"project": "DEMO-A", "task_code": "A1020", "remaining_duration_days": 12}
-    dry = call(p6, "p6_update_activity", tok, **args)
-    done = call(p6, "p6_update_activity", tok, **args, dry_run=False, confirmation_token=dry["confirmation_token"])
+    args = {"project": "DEMO-A", "items": [{"task_code": "A1020", "remaining_days": 12}]}
+    dry = call(p6, "p6_update_activities", tok, **args)
+    done = call(p6, "p6_update_activities", tok, **args, dry_run=False, confirmation_token=dry["confirmation_token"])
     assert done["applied"] is True
     entries = [json.loads(ln) for f in sorted(os.listdir(p6.logs)) for ln in open(os.path.join(p6.logs, f),
                                                                                        encoding="utf-8")]
     assert entries[-1]["client"] == {"transport": "remote", "grant": "grant-w", "app": "ChatGPT"}
     tools = [r for r in audit.read() if r["event"] == "tool"]
     assert [r.get("dry_run") for r in tools[-2:]] == [True, False]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=11)  # local
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "remaining_days": 11}])  # local
     local = [json.loads(ln) for f in sorted(os.listdir(p6.logs)) for ln in open(os.path.join(p6.logs, f),
                                                                                      encoding="utf-8")][-1]
     assert "client" not in local

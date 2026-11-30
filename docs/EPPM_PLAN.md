@@ -141,8 +141,8 @@ Two ways, the first preferred when the server offers it:
   the ones a local restore undid (`_undone_fn`).
 - Net change per server object and field: the first `before`, the last `after`; a field set back to its
   pulled value drops out; an object created then deleted locally drops out.
-- Supported in version 1: activity fields written by `p6_update_activity(ies)`, relationships (add, update,
-  delete), assignment units (`p6_update_assignment(s)`). Activity UDF values are not: the UDF tools are outside
+- Supported in version 1: activity fields written by `p6_update_activities`, relationships (add, update,
+  delete), assignment units (`p6_update_assignments`). Activity UDF values are not: the UDF tools are outside
   `server.EPPM_EDIT_TOOLS` until their REST calls are checked on a server.
 - Refused in EPPM mode (the tools stay listed only for the standalone database): `p6_delete_activity` (D5),
   `p6_import_xer`,
