@@ -176,7 +176,7 @@ def test_null_safe_baseline_and_names(p6):
 
 
 def test_driver_and_origin_names(p6):
-    roots = p6.call("p6_driving_path", project="DEMO-A", target="A1040")["drivers_at_root"]
+    roots = p6.call("p6_driving_path", project="DEMO-A", activity="A1040")["drivers_at_root"]
     assert roots and all(r["task_name"] for r in roots)
     o = p6.call("p6_float_origin", project="DEMO-A", task_code="A1020")["origin"]
     assert {"task_code", "task_name", "date"} <= set(o)
@@ -194,7 +194,7 @@ def test_xl_shown_matches_excel_rules(server):
 
 
 def test_driving_rows_fixed_shape(p6):
-    rows = p6.call("p6_driving_path", project="DEMO-A", target="A1020")["rows"]
+    rows = p6.call("p6_driving_path", project="DEMO-A", activity="A1020")["rows"]
     assert rows[0]["level"] == 0 and rows[0]["successor"] is None and rows[0]["also_drives"] == []
     assert all(r["successor_name"] for r in rows[1:])
     fo = p6.call("p6_float_origin", project="DEMO-A", task_code="A1020")["rows"]

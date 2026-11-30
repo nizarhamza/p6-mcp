@@ -281,6 +281,29 @@ def _days(hours, hpd) -> Optional[float]:
     return round(float(hours) / float(hpd or 8), 2)
 
 
+# Hour fields of tool results (4.0, B4): left out unless explain=True; the day fields (lag_d, gap_d, threshold_d,
+# tolerance_d) are always there
+HOUR_KEYS = frozenset({"lag_h", "other_lag_h", "gap_h", "min_gap_h", "threshold_h", "tolerance_h"})
+
+
+def _hours_out(obj, explain: bool):
+    """A tool result without its HOUR_KEYS (in dicts and lists, at any depth) unless explain."""
+    if explain:
+        return obj
+    if isinstance(obj, dict):
+        return {k: _hours_out(v, False) for k, v in obj.items() if k not in HOUR_KEYS}
+    if isinstance(obj, list):
+        return [_hours_out(v, False) for v in obj]
+    return obj
+
+
+def _project_hpd(con, pid: int) -> float:
+    """Hours per day of the project's default calendar (8 when it has none or it is unreadable)."""
+    r = con.execute(f"SELECT {HPD_SQL} FROM PROJECT p JOIN CALENDAR c ON c.clndr_id = p.clndr_id WHERE p.proj_id = ?",
+                    (pid,)).fetchone()
+    return float(r[0]) if r else 8.0
+
+
 def _act_view(r: sqlite3.Row) -> dict:
     """Activity row with every ACT_FIELDS key (None when the column is missing); hours -> days
     with the activity calendar (hpd)."""
@@ -346,17 +369,22 @@ def _shape(rows: list, fields: Optional[Sequence[str]], brief: bool, ids: Sequen
     return out
 
 
+def _name_arg(name: str, value: Optional[str], names: Mapping[str, str]) -> Optional[str]:
+    """A name argument of 4.0 (status, task_type: names in, codes out): the name, or None when not given. A P6 code is
+    refused with its name in the message."""
+    if value is None or value in names:
+        return value
+    by_code = {code: n for n, code in names.items()}
+    if value in by_code:
+        raise ValueError(_t("{name} takes names in 4.0: use {name}=\"{new}\" for {code}.", name=name,
+                            new=by_code[value], code=value))
+    raise ValueError(_t("{name} must be one of {allowed}", name=name, allowed=list(names)))
+
+
 def _sample_args(sample_size: Optional[int], offset: int, limit: Optional[int], default: int) -> tuple[int, int]:
-    """(offset, rows) of the sample lists of p6_progress_check, p6_float_analysis and p6_update_integrity: limit and
-    offset (4.0), or sample_size (3.x, 0 to 50, with a deprecation notice); default when neither is given."""
-    k = _dep.pick("limit", limit, "sample_size", sample_size, default)
-    if limit is None and sample_size is not None:
-        if not 0 <= int(sample_size) <= 50:
-            raise ValueError(_t("sample_size must be 0 to 50"))
-        if int(offset) < 0:
-            raise ValueError(_t("offset must be 0 or more"))
-        return int(offset), int(sample_size)
-    return _check_page(offset, k)
+    """(offset, rows) of the sample lists of p6_progress_check, p6_float_analysis and p6_update_integrity: limit
+    (default when not given) and offset; sample_size, the 3.x name, is refused with the 4.0 name."""
+    return _check_page(offset, _dep.pick("limit", limit, "sample_size", sample_size, default))
 
 
 def _act_from(con) -> str:

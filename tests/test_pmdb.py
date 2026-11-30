@@ -257,7 +257,7 @@ def tool_calls(p6) -> dict:
         "lookahead": ("p6_lookahead", {"project": CUR}),
         "milestones": ("p6_milestones", {"project": CUR}),
         "critical": ("p6_critical_path", {"project": CUR}),
-        "driving": ("p6_driving_path", {"project": CUR, "target": finish}),
+        "driving": ("p6_driving_path", {"project": CUR, "activity": finish}),
         "float_paths": ("p6_float_paths", {"project": CUR}),
         "float_origin": ("p6_float_origin", {"project": CUR, "task_code": code}),
         "float": ("p6_float_analysis", {"project": CUR}),

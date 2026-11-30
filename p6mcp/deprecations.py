@@ -1,24 +1,17 @@
-"""Deprecation notices of 3.8.0, the bridge to 4.0 (plan items B1 to B8), and the 4.0 refusals of the removed forms.
+"""The 4.0 refusals of removed forms (plan items B1 to B8), and the 3.8.0 deprecation notices still in force.
 
-4.0 refuses, for one release, each form it removed, with the replacement in the message: the `confirm` argument
-(CONFIRM_REMOVED, in registry._gated) and the singular write tools (REMOVED_TOOLS, answered by registry.refuse_removed
-for a client that still calls one). The 3.8.0 notices below stay for the forms 4.0 has not removed yet.
+4.0 refuses, for one release, each form it removed, with the replacement in the message:
+- the `confirm` argument (CONFIRM_REMOVED, in registry._gated);
+- the singular write tools (REMOVED_TOOLS, answered by registry.refuse_removed for a client that still calls one);
+- the renamed arguments (`pick`: target, sample_size, dates, predecessor_project, original_duration_days,
+  remaining_duration_days) and item keys (`rename_item`: type, predecessor_project, project of new activity links,
+  original_duration_days, remaining_duration_days): RENAMED_REMOVED names the 4.0 name. The old arguments stay in the
+  tool signatures (left out of the published schema by registry.HIDDEN_OLD) and the item TypedDicts let unknown keys
+  through (OLD_KEYS_PASS), so the client gets the refusal instead of a silent drop.
 
-A call that uses a form 4.0 removes (the `confirm` alias, a singular write tool, an argument or item key renamed in
-4.0, such as sample_size for limit, p6_health_check_compare) still works and gets a `deprecations` key in its
-result: a list of short messages (English and French, through the tool message catalog) naming the replacement. The
-key is there only when an old form was used, so every other result stays byte for byte what 3.7.0 returned.
-
-B4 (hours behind explain=True) and B8 (compatibility code dropped) have no argument to detect: README "Coming in
-4.0" documents them.
-
-The notices of one call are collected in a context variable: `collecting` (run by registry._gated for client calls
-and by the _tool wrapper for direct calls) starts the list unless an outer call already did, and the outermost
-call adds it to its result when the result is a dict. Nested tool calls (the dashboard runs p6_health_check) add
-their notices to the outer call's list.
-
-Renamed arguments (`pick`) and item keys (`rename_item`): the new name and the old one are both accepted; the old
-one adds a notice; both given with different values are refused.
+The notices that remain (p6_health_check_compare, B7) are collected in a context variable: `collecting` (run by
+registry._gated for client calls and by the _tool wrapper for direct calls) starts the list unless an outer call
+already did, and the outermost call adds it to its result as `deprecations` when the result is a dict.
 """
 
 from __future__ import annotations
@@ -30,8 +23,7 @@ from p6mcp.messages import _t
 
 _NOTES: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("p6_deprecations", default=None)
 
-RENAMED = "{old} is renamed {new} in 4.0, where {old} stops working: use {new}."
-CONFLICT = "{new} and {old} (its old name) differ: give {new} only."
+RENAMED_REMOVED = "{old} was renamed {new} in 4.0: use {new}."
 CONFIRM_REMOVED = ("confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its "
                    "dry run.")
 TOOL_REMOVED = "{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit)."
@@ -80,28 +72,18 @@ def collecting(run: Callable, *a: Any, **k: Any) -> Any:
 
 
 def pick(new_name: str, new: Any, old_name: str, old: Any, default: Any = None) -> Any:
-    """Value of an argument renamed in 4.0: new (the 4.0 name) or old (with a notice); both given and different is
-    refused; neither gives default."""
-    if old is None:
-        return default if new is None else new
-    if new is not None and new != old:
-        raise ValueError(_t(CONFLICT, new=new_name, old=old_name))
-    note(_t(RENAMED, old=old_name, new=new_name))
-    return old
+    """Value of an argument renamed in 4.0: new (the 4.0 name), or default when it is not given; the old name is
+    refused with the new one in the message."""
+    if old is not None:
+        raise ValueError(_t(RENAMED_REMOVED, old=old_name, new=new_name))
+    return default if new is None else new
 
 
 def rename_item(it: Any, renames: Mapping[str, str], where: str = "") -> Any:
-    """A copy of an item (dict) with each 3.x key of renames {old: new} moved to its 4.0 name, the one the code reads
-    (an old key adds a notice; both keys with different values are refused). Anything but a mapping is returned as
-    it is (the caller's own checks refuse it)."""
-    if not isinstance(it, Mapping):
-        return it
-    out = dict(it)
-    for old, new in renames.items():
-        if old in out:
-            value = out.pop(old)
-            if new in out and out[new] != value:
-                raise ValueError(_t(CONFLICT, new=where + new, old=where + old))
-            note(_t(RENAMED, old=where + old, new=where + new))
-            out[new] = value
-    return out
+    """The item as it is when it has none of the 3.x keys of renames {old: new}; an old key is refused with its 4.0
+    name in the message. Anything but a mapping is returned as it is (the caller's own checks refuse it)."""
+    if isinstance(it, Mapping):
+        for old, new in renames.items():
+            if old in it:
+                raise ValueError(_t(RENAMED_REMOVED, old=where + old, new=where + new))
+    return it

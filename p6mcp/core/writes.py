@@ -276,7 +276,7 @@ def _rel_delete(con, project: str, it: Mapping) -> dict:
 _ENDS = {"predecessor_code", "successor_code"}
 LINK_KEYS = {"delete": set(LinkRef.__annotations__) | _ENDS | {"current_type"},
              "add": set(LinkNew.__annotations__) | _ENDS, "update": set(LinkEdit.__annotations__) | _ENDS}
-# 3.x item keys renamed in 4.0 (old -> new): accepted with a deprecation notice
+# 3.x item keys renamed in 4.0 (old -> new): refused with the 4.0 name
 LINK_RENAMES = {"delete": {"type": "rel_type", "predecessor_project": "other_project"},
                 "add": {"predecessor_project": "other_project"}, "update": {"predecessor_project": "other_project"}}
 
@@ -543,7 +543,7 @@ def _act_update(con, project: str, it: Mapping) -> dict:
 
 NEW_ACT_KEYS = set(NewActivity.__required_keys__) | set(NewActivity.__optional_keys__)
 NEW_LINK_KEYS = set(NewLink.__required_keys__) | set(NewLink.__optional_keys__)
-NEW_ACT_RENAMES = {"original_duration_days": "original_days"}  # 3.x -> 4.0, with a deprecation notice
+NEW_ACT_RENAMES = {"original_duration_days": "original_days"}  # 3.x -> 4.0, refused with the 4.0 name
 NEW_LINK_RENAMES = {"type": "rel_type", "project": "other_project"}
 TASK_NAME_MAX = 120  # TASK.task_name is TEXT(120), as P6's Activity Name field
 TASK_CODE_MAX = 40  # TASK.task_code is TEXT(40): the limit when PREFER has no task_code_len

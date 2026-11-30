@@ -115,17 +115,17 @@ def test_progress_check(p6):
 
 
 def test_group_summary(p6):
-    res = p6.call("p6_group_summary", project="DEMO-A")
+    res = p6.call("p6_group_summary", project="DEMO-A", include_completed=True)
     got = [(r["group"], r["activities"], r["open"], r["critical"]) for r in res["rows"]]
     assert got == [("TK_NotStart", 5, 5, 4), ("TK_Active", 1, 1, 1), ("TK_Complete", 1, 0, 0)]
     assert res["rows"][0]["max_tf_d"] == 20 and res["rows"][0]["min_tf_d"] == 0
     assert (res["totals"]["activities"], res["totals"]["open"], res["totals"]["critical"]) == (7, 6, 5)
 
-    types = p6.call("p6_group_summary", project="DEMO-A", by="task_type")
+    types = p6.call("p6_group_summary", project="DEMO-A", by="task_type", include_completed=True)
     assert [(r["group"], r["activities"]) for r in types["rows"]] == [("TT_FinMile", 1), ("TT_Mile", 1), ("TT_Task", 5)]
-    wbs = p6.call("p6_group_summary", project="DEMO-A", by="wbs")
+    wbs = p6.call("p6_group_summary", project="DEMO-A", by="wbs", include_completed=True)
     assert [(r["name"], r["activities"]) for r in wbs["rows"]] == [("Engineering", 3), ("Construction", 4)]
-    assert p6.call("p6_group_summary", project="DEMO-A", include_completed=False)["totals"]["activities"] == 6
+    assert p6.call("p6_group_summary", project="DEMO-A")["totals"]["activities"] == 6  # 4.0: completed left out
     with pytest.raises(ValueError, match="code_type"):
         p6.call("p6_group_summary", project="DEMO-A", by="code")
 

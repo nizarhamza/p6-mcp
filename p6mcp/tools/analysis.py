@@ -24,8 +24,8 @@ from p6mcp.registry import (
     ProjectId, RedundantCategory, RowFields, SampleSize, Thresholds, _tool,
 )
 from p6mcp.core.db import (
-    _alive, _baseline_pid, _brief_on, _check_page, _cols, _connect, _days, _page, _project_id, _row_fields,
-    _sample_args, _shape, _slice,
+    _alive, _baseline_pid, _brief_on, _check_page, _cols, _connect, _days, _hours_out, _page, _project_hpd, _project_id,
+    _row_fields, _sample_args, _shape, _slice,
 )
 from p6mcp.core.props import _lag_info, _sched_options
 from p6mcp.core.editlog import _log_ts, _schedule_state
@@ -158,7 +158,7 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
                "note": _t("Items of the last F9 in P6. Open = not completed, LOE and WBS summary left out.")}
         if explain:
             res["reference"] = HC_REFERENCE
-        return res
+        return _hours_out(res, explain)
     fs = checks["fs_links"]
     res = {"project": project, "open_incomplete_activities": n_open, "relationships": n_links, **ends,
            "leads_negative_lag": checks["leads"]["count"], "positive_lags": checks["lags"]["count"],
@@ -412,19 +412,19 @@ def p6_progress_check(project: ProjectId, sample_size: Optional[SampleSize] = No
 def p6_driving_path(project: ProjectId, activity: Optional[ActivityId] = None,
                     max_depth: Annotated[int, Field(ge=1)] = 500, include_completed: bool = False, offset: Offset = 0,
                     limit: Limit = 100, target: Optional[ActivityId] = None, fields: Optional[RowFields] = None,
-                    detail: DetailArg = "full") -> dict:
+                    detail: DetailArg = "full", explain: Explain = False) -> dict:
     """Driving predecessors of activity (an Activity ID), traced backward on the early dates of the last F9: a link
     drives when its gap is 0 (within 5 minutes): working time from the predecessor's date plus lag
     (lag calendar rule) to the successor's date, by type (FS finish to start, SS start to start, FF
     finish to finish, SF start to finish), on the successor calendar. Every driving predecessor is
     followed (several can drive), down to max_depth levels. Page of rows, one per activity, by level (0 =
     the activity): task_code, name, early dates, total_float_d, calendar, constraint, and the link it drives
-    through (successor, type, lag_d, gap_h, gap_d; also_drives for other path activities it drives).
+    through (successor, type, lag_d, gap_d; also_drives for other path activities it drives); tolerance_d.
     drivers_at_root: what starts each chain (task_code, task_name, date; type data_date, constraint,
     as_late_as_possible, actual_date, open_start,
     completed_predecessor, unexplained). Completed activities are left out unless include_completed
     (P6 places them too, retained logic). fields= keeps task_code and the keys named; detail='brief' drops null
-    values. Read only; values of the last F9."""
+    values. explain=True adds the hour values (gap_h, tolerance_h). Read only; values of the last F9."""
     code = _dep.pick("activity", activity, "target", target)
     if code is None:
         raise ValueError(_t("activity is required: the Activity ID whose drivers to trace"))
@@ -478,16 +478,17 @@ def p6_driving_path(project: ProjectId, activity: Optional[ActivityId] = None,
     res = _slice(rows, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief)
     res.update(target=net.act_view(tgt), drivers_at_root=roots, data_date=net.prj["last_recalc_date"],
-               lag_rule=_lag_info(con, pid), tolerance_h=round(GAP_TOL_H, 4), schedule_state=_schedule_state(con, pid))
+               lag_rule=_lag_info(con, pid), tolerance_h=round(GAP_TOL_H, 4),
+               tolerance_d=round(GAP_TOL_H / _project_hpd(con, pid), 4), schedule_state=_schedule_state(con, pid))
     if cut:
         res["note"] = _t("Stopped at max_depth {max_depth}: earlier drivers not listed.", max_depth=max_depth)
-    return res
+    return _hours_out(res, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_float_origin(project: ProjectId, task_code: ActivityId, max_depth: Annotated[int, Field(ge=1)] = 500,
                     offset: Offset = 0, limit: Limit = 100, fields: Optional[RowFields] = None,
-                    detail: DetailArg = "full") -> dict:
+                    detail: DetailArg = "full", explain: Explain = False) -> dict:
     """Where the late dates (and so the total float) of an activity come from, on the last F9: walks
     forward along the successor links that set the late date (late gap 0 within 5 minutes: from the
     predecessor late date to the successor late date less the lag, by type, on the predecessor calendar,
@@ -501,7 +502,8 @@ def p6_float_origin(project: ProjectId, task_code: ActivityId, max_depth: Annota
     date; explanation says it in
     words. own_constraint: the activity's own constraint and whether it controls. Page of chain rows by
     level (0 = the activity): late dates, total_float_d, and the controlled_by link (successor, type,
-    lag_d, gap). fields= keeps task_code and the keys named; detail='brief' drops null values. Read only."""
+    lag_d, gap_d); tolerance_d. fields= keeps task_code and the keys named; detail='brief' drops null values.
+    explain=True adds the hour values (gap_h, min_gap_h, tolerance_h). Read only."""
     flds, brief = _row_fields(fields, FLOAT_ORIGIN_ROW), _brief_on(detail)
     max_depth = int(max_depth)
     if max_depth < 1:
@@ -528,10 +530,11 @@ def p6_float_origin(project: ProjectId, task_code: ActivityId, max_depth: Annota
     res.update(activity=net.act_view(d0, late=True), origin=origin, own_constraint=own, explanation=expl,
                successor_gaps=[net.link_view(lk, g, "succ") for lk, g in gaps[:10]],
                must_finish=net.prj["plan_end_date"], project_finish=net.prj["scd_end_date"],
-               lag_rule=_lag_info(con, pid), tolerance_h=round(GAP_TOL_H, 4), schedule_state=_schedule_state(con, pid))
+               lag_rule=_lag_info(con, pid), tolerance_h=round(GAP_TOL_H, 4),
+               tolerance_d=round(GAP_TOL_H / _project_hpd(con, pid), 4), schedule_state=_schedule_state(con, pid))
     if cut:
         res["note"] = _t("Stopped at max_depth {max_depth}: the source may lie further.", max_depth=max_depth)
-    return res
+    return _hours_out(res, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})

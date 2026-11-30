@@ -12,12 +12,13 @@ from typing import Mapping, Optional, get_args
 
 from p6mcp.core.constants import _cstr_label, HARD_CSTR_SET, LOOKAHEAD_DAYS, STATUS_NAMES, SUMMARY_TYPES, TYPE_NAMES
 from p6mcp.registry import (
-    ActFields, ActivityId, BaselineDates, DateStr, DateTimeStr, DetailArg, FloatEdges, GroupBy, Level, Limit, Measure,
+    ActFields, ActivityId, BaselineDates, DateStr, DateTimeStr, DetailArg, Explain, FloatEdges, GroupBy, Level, Limit, Measure,
     MsCodes, MsOrder, NonNegDays, Offset, Period, PORTFOLIO_FIELDS, PortfolioFields, PortfolioProjects, PortfolioSort,
     ProjectId, ProjectIds, RowFields, SampleSize, _tool, TrendMs, TrendProjects, WindowDays, WindowWeeks,
 )
 from p6mcp.core.db import (
     _act_from, _act_row, _alive, _all_rows, _baseline_pid, _brief, _brief_on, _check_page, _cols, _connect, _days,
+    _hours_out,
     _db_dt, _dict, _env, _fmt_dt, _num, _page, _parse_dt, _prefer, _project_id, _row_fields, _sample_args, _shape,
     _slice, _task,
 )
@@ -38,7 +39,7 @@ from p6mcp.messages import _join, _t
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_group_summary(project: ProjectId, by: GroupBy = "status", code_type: Optional[str] = None,
-                     code_level: Optional[Level] = None, wbs_level: Level = 1, include_completed: bool = True,
+                     code_level: Optional[Level] = None, wbs_level: Level = 1, include_completed: bool = False,
                      offset: Offset = 0, limit: Limit = 100) -> dict:
     """Activities of a project grouped, one page: {total, offset, returned, next_offset, rows, by,
     level, code_type, totals, critical_definition, schedule_state, note}. by: status, task_type, wbs
@@ -51,7 +52,7 @@ def p6_group_summary(project: ProjectId, by: GroupBy = "status", code_type: Opti
     orig_dur_d and rem_dur_d (sums of
     days), start, finish, budget_units, actual_units (labor plus nonlabor), units_pct (actual / at
     completion). totals: the same over every activity, so the groups always add up to it.
-    include_completed=False leaves completed activities out."""
+    Completed activities are left out unless include_completed=True."""
     if by not in get_args(GroupBy):
         raise ValueError(_t("by must be one of {choices}", choices=list(get_args(GroupBy))))
     if by == "code" and not code_type:
@@ -445,14 +446,14 @@ def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, base
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_project_summary(project: ProjectId, baseline: Optional[ProjectId] = None) -> dict:
+def p6_project_summary(project: ProjectId, baseline: Optional[ProjectId] = None, explain: Explain = False) -> dict:
     """One-call overview of a project (values of the last F9): project (name, calendar), dates (data
     date, planned start, must finish by, scheduled finish, last schedule run, first start and last
     finish of the activities, scheduled finish minus must finish by in calendar days and in working days
     of the project calendar (None when it is unreadable)), activities (by
     status, by type, open, open milestones), relationships (successor in the project; from and to
     other projects), critical (counts of open activities, LOE and WBS summary left out, as
-    p6_critical_path), percent_complete (primary = units: actual / at completion units, labor plus
+    p6_critical_path; threshold_d, explain=True adds threshold_h), percent_complete (primary = units: actual / at completion units, labor plus
     nonlabor, P6 Units % Complete as p6_list_wbs; p6_progress_curve gives % of the budget instead;
     physical: physical % weighted by budget units; duration; activities completed;
     units_vs_physical_mismatch: activities with units whose physical % and units % differ by more
@@ -472,7 +473,7 @@ def p6_project_summary(project: ProjectId, baseline: Optional[ProjectId] = None)
     pid = _project_id(con, project)
     con.execute("BEGIN")  # settings and every figure from one snapshot
     try:
-        return _summary(con, pid, project, baseline)
+        return _hours_out(_summary(con, pid, project, baseline), explain)
     finally:
         con.rollback()
 
