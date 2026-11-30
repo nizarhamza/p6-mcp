@@ -58,10 +58,6 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   on two activities and five expenses on DEMO-SS225 and its baseline, all written after the imports (the XER
   files are unchanged), and `seed_edit_log()` for edit log entries (not called by `build_db`). Cost figures of
   DEMO-SS225 change with the expenses (BAC 4,095,060 instead of 4,024,060).
-
-### Changed
-
-- `p6_trend` computes its DCMA figures through the helper `p6_portfolio` uses (`_dcma_score`); results unchanged.
 - `p6_schedule_risk` `time_limit` (seconds for the whole call, default 45, 0 = no limit): when it is reached the run
   stops after a whole iteration and every figure uses the iterations done (`iterations_done`, with
   `iterations_requested`; `time_limit_note` says the limit stopped the run and how to raise it). The iterations
@@ -74,6 +70,7 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Changed
 
+- `p6_trend` computes its DCMA figures through the helper `p6_portfolio` uses (`_dcma_score`); results unchanged.
 - `p6_schedule_risk` with the default worker count now times a short calibration slice in the server process
   first (its iterations count) and starts worker processes only when the rest should take at least twice their
   start cost in one process and the pool should finish clearly sooner; `parallel` gains `calibration_s` and its
