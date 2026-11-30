@@ -103,6 +103,7 @@
   "srv.status.stdio": "Started by each MCP client when it needs it",
   "tools.profile": "Tool profile",
   "tools.basic": "Basic: {n} read-only tools, suited to small local models",
+  "tools.review": "Review: {n} read and report tools (analysis, comparison, reports and Excel exports), without settings, SQL, XER files or writes",
   "tools.full": "Full: all {n} tools, including SQL queries, XER files and (if allowed) writes",
   "tools.writes": "Write operations",
   "tools.allow": "Allow write operations",

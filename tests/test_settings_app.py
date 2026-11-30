@@ -137,6 +137,17 @@ def test_unsaved_changes_and_revert(win):
     assert win.data["tool_profile"] == "basic" and tools.basic.isChecked() and not win.dirty()
 
 
+def test_review_profile_choice(win):
+    from p6mcp import policy
+    tools = win.page(ToolsPage)
+    assert str(len(policy.REVIEW_TOOLS)) in tools.review.text()
+    tools.review.click()
+    assert win.data["tool_profile"] == "review" and tools.review.isChecked() and not tools.allow.isEnabled()
+    assert tools.count.text().startswith(f"{len(policy.REVIEW_TOOLS)} of ")
+    tools.basic.click()
+    assert win.data["tool_profile"] == "basic"
+
+
 def test_writes_need_full_profile_and_a_confirmation(win, env):
     tools = win.page(ToolsPage)
     assert not tools.allow.isEnabled()  # Basic profile

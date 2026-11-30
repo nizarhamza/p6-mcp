@@ -318,6 +318,7 @@
     function match(t, f) {
       if (f === "all") return true;
       if (f === "basic") return t.hasAttribute("data-basic");
+      if (f === "review") return t.hasAttribute("data-review");
       return t.getAttribute("data-access") === f;
     }
     function filter(f) {
@@ -339,7 +340,8 @@
       code.textContent = t.getAttribute("data-name");
       var acc = doc.createElement("span");
       acc.className = "acc";
-      acc.textContent = t.getAttribute("data-acc") + (t.hasAttribute("data-basic") ? ", in the Basic profile" : "");
+      acc.textContent = t.getAttribute("data-acc") + (t.hasAttribute("data-basic") ? ", in the Basic profile" : "")
+        + (t.hasAttribute("data-review") ? ", in the Review profile" : "");
       hd.appendChild(code);
       hd.appendChild(acc);
       var p = doc.createElement("p");

@@ -17,6 +17,7 @@ from typing import Callable, Iterable, Mapping, Optional, Sequence, get_args
 
 from p6mcp import config as _config
 from p6mcp import confirm as _confirm
+from p6mcp import deprecations as _dep
 from p6mcp import policy as _policy
 from p6mcp import schema as _schema
 
@@ -317,6 +318,45 @@ def _act_row(fields: Optional[Sequence[str]] = None, detail: str = "full") -> Ca
         v = _act_view(r)
         return {k: v[k] for k in keep if not (brief and v[k] is None)}
     return row_fn
+
+
+def _row_fields(fields: Optional[Sequence[str]], allowed: Sequence[str]) -> Optional[list[str]]:
+    """fields= of a list tool whose rows are not ACT_FIELDS rows, checked against the keys its rows can have
+    (before any work; unknown names raise)."""
+    if fields is None:
+        return None
+    fields = [fields] if isinstance(fields, str) else list(fields)
+    bad = [f for f in fields if f not in allowed]
+    if bad:
+        raise ValueError(_t("Unknown field(s) {bad}; allowed: {allowed}", bad=bad, allowed=list(allowed)))
+    return fields
+
+
+def _shape(rows: list, fields: Optional[Sequence[str]], brief: bool, ids: Sequence[str] = ("task_code",)) -> list:
+    """Rows with fields= and detail= applied as in p6_query_activities: the row's ID keys first (those it has), then
+    the fields asked for (a field a row does not have is left out); brief drops the null values. The rows as they
+    are when neither is given."""
+    if fields is None and not brief:
+        return rows
+    out = []
+    for r in rows:
+        if fields is not None:
+            r = {k: r[k] for k in dict.fromkeys([*(k for k in ids if k in r), *fields]) if k in r}
+        out.append(_brief(r) if brief else r)
+    return out
+
+
+def _sample_args(sample_size: Optional[int], offset: int, limit: Optional[int], default: int) -> tuple[int, int]:
+    """(offset, rows) of the sample lists of p6_progress_check, p6_float_analysis and p6_update_integrity: limit and
+    offset (4.0), or sample_size (3.x, 0 to 50, with a deprecation notice); default when neither is given."""
+    k = _dep.pick("limit", limit, "sample_size", sample_size, default)
+    if limit is None and sample_size is not None:
+        if not 0 <= int(sample_size) <= 50:
+            raise ValueError(_t("sample_size must be 0 to 50"))
+        if int(offset) < 0:
+            raise ValueError(_t("offset must be 0 or more"))
+        return int(offset), int(sample_size)
+    return _check_page(offset, k)
 
 
 def _act_from(con) -> str:

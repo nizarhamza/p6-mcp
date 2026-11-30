@@ -211,146 +211,164 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-78 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 26 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
+78 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 26 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 39 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_list_projects` | Projects with data date, start, finish, status, baseline and EPS; filter by EPS | Read | yes |
-| `p6_list_eps` | EPS tree with depth, path and project counts | Read |  |
-| `p6_project_summary` | One-call overview: dates, activity counts, critical counts, % complete by units, physical and duration, baseline variance and SPI | Read | yes |
-| `p6_portfolio` | Portfolio view of an EPS or a list of projects: one row per project with finish variance, float, critical count, % complete, SPI, CPI, stale flag, cross-project links and optional DCMA score, with totals | Read |  |
-| `p6_list_wbs` | WBS tree in P6 order with roll-ups: activities, dates, float, units % and baseline planned % | Read | yes |
-| `p6_list_calendars` | Calendars with work week, hours per day and holiday exceptions | Read |  |
-| `p6_calendar_check` | Checks the calendars a project uses: holidays one calendar works and another does not, years without holidays, stale hours per day or week, unreadable or missing calendars | Read |  |
-| `p6_list_udfs` | User defined fields (UDF columns) with how much each one is used | Read |  |
-| `p6_schedule_options` | Schedule options of a project, of an XER file, or both side by side | Read |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_list_projects` | Projects with data date, start, finish, status, baseline and EPS; filter by EPS | Read | yes | yes |
+| `p6_list_eps` | EPS tree with depth, path and project counts | Read |  | yes |
+| `p6_project_summary` | One-call overview: dates, activity counts, critical counts, % complete by units, physical and duration, baseline variance and SPI | Read | yes | yes |
+| `p6_portfolio` | Portfolio view of an EPS or a list of projects: one row per project with finish variance, float, critical count, % complete, SPI, CPI, stale flag, cross-project links and optional DCMA score, with totals | Read |  | yes |
+| `p6_list_wbs` | WBS tree in P6 order with roll-ups: activities, dates, float, units % and baseline planned % | Read | yes | yes |
+| `p6_list_calendars` | Calendars with work week, hours per day and holiday exceptions | Read |  | yes |
+| `p6_calendar_check` | Checks the calendars a project uses: holidays one calendar works and another does not, years without holidays, stale hours per day or week, unreadable or missing calendars | Read |  | yes |
+| `p6_list_udfs` | User defined fields (UDF columns) with how much each one is used | Read |  | yes |
+| `p6_schedule_options` | Schedule options of a project, of an XER file, or both side by side | Read |  | yes |
 
 **Activities and relationships**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_query_activities` | Search activities by name, Activity ID, WBS, status, total float, dates, activity code or UDF, with chosen columns | Read | yes |
-| `p6_get_activity` | Everything about one activity: dates, durations, float, constraints, logic, resources, codes, UDFs, notebooks, steps and expenses | Read | yes |
-| `p6_get_relationships` | Predecessors and successors of an activity, lags in hours and days | Read | yes |
-| `p6_lookahead` | What starts, finishes or is in progress in the next weeks, critical work flagged | Read | yes |
-| `p6_milestones` | Milestones against the baseline: variance in working and calendar days, float, critical | Read |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_query_activities` | Search activities by name, Activity ID, WBS, status, total float, dates, activity code or UDF, with chosen columns | Read | yes | yes |
+| `p6_get_activity` | Everything about one activity: dates, durations, float, constraints, logic, resources, codes, UDFs, notebooks, steps and expenses | Read | yes | yes |
+| `p6_get_relationships` | Predecessors and successors of an activity, lags in hours and days | Read | yes | yes |
+| `p6_lookahead` | What starts, finishes or is in progress in the next weeks, critical work flagged | Read | yes | yes |
+| `p6_milestones` | Milestones against the baseline: variance in working and calendar days, float, critical | Read |  | yes |
 
 **Critical path and float**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_critical_path` | Critical activities as the project defines them (total float or longest path) | Read | yes |
-| `p6_driving_path` | The chain of driving predecessors behind an activity's dates, back to its root cause | Read |  |
-| `p6_float_paths` | Float paths of the last P6 schedule run, in P6 order | Read |  |
-| `p6_float_origin` | Where an activity's total float comes from: the successor chain that sets its late dates | Read |  |
-| `p6_float_analysis` | Total and free float distribution by range | Read | yes |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_critical_path` | Critical activities as the project defines them (total float or longest path) | Read | yes | yes |
+| `p6_driving_path` | The chain of driving predecessors behind an activity's dates, back to its root cause | Read |  | yes |
+| `p6_float_paths` | Float paths of the last P6 schedule run, in P6 order | Read |  | yes |
+| `p6_float_origin` | Where an activity's total float comes from: the successor chain that sets its late dates | Read |  | yes |
+| `p6_float_analysis` | Total and free float distribution by range | Read | yes | yes |
 
 **Schedule quality**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_health_check` | DCMA 14-point check (the project's own P6 thresholds when set), critical path test, CPLI, BEI and a weighted score | Read | yes |
-| `p6_health_check_compare` | Health check now against an earlier run: what got better or worse | Read |  |
-| `p6_dangling` | Open starts and open finishes, each with a suggested link to close it | Read |  |
-| `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  |
-| `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  |
-| `p6_out_of_sequence` | Out-of-sequence links with fix proposals and the effect of retained logic, progress override and actual dates on the finish and float (read only) | Read |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_health_check` | DCMA 14-point check (the project's own P6 thresholds when set), critical path test, CPLI, BEI and a weighted score | Read | yes | yes |
+| `p6_health_check_compare` | Health check now against an earlier run: what got better or worse | Read |  | yes |
+| `p6_dangling` | Open starts and open finishes, each with a suggested link to close it | Read |  | yes |
+| `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  | yes |
+| `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  | yes |
+| `p6_out_of_sequence` | Out-of-sequence links with fix proposals and the effect of retained logic, progress override and actual dates on the finish and float (read only) | Read |  | yes |
 
 **Progress and reporting**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_progress_curve` | S-curve by month or week (units or cost) over working time and resource curves, against the baseline, earned value at the data date | Read |  |
-| `p6_group_summary` | Activities, units and dates grouped by status, type, WBS level or activity code | Read |  |
-| `p6_resource_summary` | Units and costs per resource, and activities per status | Read |  |
-| `p6_resource_loading` | Units per resource and month or week against max units: over-allocated periods and peaks | Read |  |
-| `p6_list_expenses` | Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with totals by expense category | Read |  |
-| `p6_export_dashboard` | Excel project controls dashboard: one A3 page with charts, plus detail sheets | Writes a file |  |
-| `p6_export_lookahead` | Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked | Writes a file |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_progress_curve` | S-curve by month or week (units or cost) over working time and resource curves, against the baseline, earned value at the data date | Read |  | yes |
+| `p6_group_summary` | Activities, units and dates grouped by status, type, WBS level or activity code | Read |  | yes |
+| `p6_resource_summary` | Units and costs per resource, and activities per status | Read |  | yes |
+| `p6_resource_loading` | Units per resource and month or week against max units: over-allocated periods and peaks | Read |  | yes |
+| `p6_list_expenses` | Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with totals by expense category | Read |  | yes |
+| `p6_export_dashboard` | Excel project controls dashboard: one A3 page with charts, plus detail sheets | Writes a file |  | yes |
+| `p6_export_lookahead` | Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked | Writes a file |  | yes |
 
 **Comparison, what-if and risk**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_compare_projects` | Two updates or a baseline compared activity by activity and link by link, with slip causes and float erosion | Read |  |
-| `p6_update_integrity` | Review of an update against the previous one: changes a reviewer should question | Read |  |
-| `p6_trend` | Trend across a series of updates: finish, variances, progress, SPI, critical counts, float, DCMA score, milestone slips and what changed between updates | Read |  |
-| `p6_cpm_validate` | Runs the built-in CPM engine against P6's last F9 and explains each difference: changed since the F9, bad input, an engine rule or unknown | Read |  |
-| `p6_schedule_whatif` | What-if in memory: add or remove links, change durations or constraints, insert a fragnet of new activities, see the new finish and what a reviewer would question | Read |  |
-| `p6_schedule_risk` | Monte Carlo schedule risk in memory: finish percentiles, on-time probability, criticality index, correlated durations and ranked risk events | Read |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_compare_projects` | Two updates or a baseline compared activity by activity and link by link, with slip causes and float erosion | Read |  | yes |
+| `p6_update_integrity` | Review of an update against the previous one: changes a reviewer should question | Read |  | yes |
+| `p6_trend` | Trend across a series of updates: finish, variances, progress, SPI, critical counts, float, DCMA score, milestone slips and what changed between updates | Read |  | yes |
+| `p6_cpm_validate` | Runs the built-in CPM engine against P6's last F9 and explains each difference: changed since the F9, bad input, an engine rule or unknown | Read |  | yes |
+| `p6_schedule_whatif` | What-if in memory: add or remove links, change durations or constraints, insert a fragnet of new activities, see the new finish and what a reviewer would question | Read |  | yes |
+| `p6_schedule_risk` | Monte Carlo schedule risk in memory: finish percentiles, on-time probability, criticality index, correlated durations and ranked risk events | Read |  | yes |
 
 **XER files**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_inspect_xer` | Reads an XER file without importing it and runs the import pre-flight checks | Read |  |
-| `p6_import_xer` | Imports an XER as a new project, a baseline or an update of an existing project | Write |  |
-| `p6_export_xer` | Exports a project to an XER file, schedule options included | Writes a file |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_inspect_xer` | Reads an XER file without importing it and runs the import pre-flight checks | Read |  |  |
+| `p6_import_xer` | Imports an XER as a new project, a baseline or an update of an existing project | Write |  |  |
+| `p6_export_xer` | Exports a project to an XER file, schedule options included | Writes a file |  |  |
 
 **P6 EPPM server**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_eppm_projects` | Lists the projects the P6 user can read on the P6 EPPM server | Read |  |
-| `p6_eppm_pull` | Copies projects and their baselines from the P6 EPPM server into the local working copy | Writes a file |  |
-| `p6_eppm_status` | Working copy of the P6 EPPM server: projects, pull time, pending local changes, changes on the server since | Read |  |
-| `p6_eppm_discard` | Drops pending local changes of the P6 EPPM working copy, one by one or all, without a new pull | Write |  |
-| `p6_eppm_push` | Sends the pending local changes to the P6 EPPM server after a conflict check and your yes | Delete or replace |  |
-| `p6_eppm_schedule` | Schedules projects on the P6 EPPM server (P6's own F9), returns its log, then pulls them again | Write |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_eppm_projects` | Lists the projects the P6 user can read on the P6 EPPM server | Read |  |  |
+| `p6_eppm_pull` | Copies projects and their baselines from the P6 EPPM server into the local working copy | Writes a file |  |  |
+| `p6_eppm_status` | Working copy of the P6 EPPM server: projects, pull time, pending local changes, changes on the server since | Read |  |  |
+| `p6_eppm_discard` | Drops pending local changes of the P6 EPPM working copy, one by one or all, without a new pull | Write |  |  |
+| `p6_eppm_push` | Sends the pending local changes to the P6 EPPM server after a conflict check and your yes | Delete or replace |  |  |
+| `p6_eppm_schedule` | Schedules projects on the P6 EPPM server (P6's own F9), returns its log, then pulls them again | Write |  |  |
 
 **P6 Professional on SQL Server or Oracle**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_pmdb_refresh` | Copies the chosen projects and their baselines again from the SQL Server or Oracle database into the local read-only copy (the server is only read) | Writes a file |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_pmdb_refresh` | Copies the chosen projects and their baselines again from the SQL Server or Oracle database into the local read-only copy (the server is only read) | Writes a file |  |  |
 
 **Edits (off by default)**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_update_activity` | Edits an activity: name, durations, constraint, actual dates, physical % complete | Write |  |
-| `p6_update_activities` | Edits many activities in one all-or-nothing change (a progress update) | Write |  |
-| `p6_import_progress` | Progress update from a CSV or Excel file (actual dates, remaining duration, physical %), columns matched automatically or mapped, the mapping remembered per project | Write |  |
-| `p6_add_activities` | Creates activities with their relationships in one all-or-nothing change (F9 afterwards) | Write |  |
-| `p6_update_assignment` | Sets budgeted, actual or remaining units of one resource assignment | Write |  |
-| `p6_update_assignments` | Sets the units of many assignments in one all-or-nothing change | Write |  |
-| `p6_update_udf` | Sets or clears one activity UDF value | Write |  |
-| `p6_update_udfs` | Sets or clears many activity UDF values in one change | Write |  |
-| `p6_update_activity_codes` | Assigns, replaces or clears activity code values of many activities in one change | Write |  |
-| `p6_move_activities` | Moves activities to another WBS of their project in one change | Write |  |
-| `p6_add_relationship` | Adds a relationship (FS, SS, FF, SF, with lag) | Write |  |
-| `p6_add_relationships` | Adds many relationships in one all-or-nothing change | Write |  |
-| `p6_update_relationship` | Changes the type or lag of a relationship | Write |  |
-| `p6_update_relationships` | Changes many relationships in one change | Write |  |
-| `p6_delete_relationship` | Deletes a relationship | Write |  |
-| `p6_delete_relationships` | Deletes many relationships in one change | Write |  |
-| `p6_set_schedule_options` | Writes a project's schedule options, or copies them from an XER file | Write |  |
-| `p6_create_eps` | Creates an EPS node | Write |  |
-| `p6_delete_activity` | Deletes an activity and everything attached to it, as P6 does | Delete or replace |  |
-| `p6_delete_project` | Deletes one or more projects, as P6 does | Delete or replace |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_update_activity` | Edits an activity: name, durations, constraint, actual dates, physical % complete | Write |  |  |
+| `p6_update_activities` | Edits many activities in one all-or-nothing change (a progress update) | Write |  |  |
+| `p6_import_progress` | Progress update from a CSV or Excel file (actual dates, remaining duration, physical %), columns matched automatically or mapped, the mapping remembered per project | Write |  |  |
+| `p6_add_activities` | Creates activities with their relationships in one all-or-nothing change (F9 afterwards) | Write |  |  |
+| `p6_update_assignment` | Sets budgeted, actual or remaining units of one resource assignment | Write |  |  |
+| `p6_update_assignments` | Sets the units of many assignments in one all-or-nothing change | Write |  |  |
+| `p6_update_udf` | Sets or clears one activity UDF value | Write |  |  |
+| `p6_update_udfs` | Sets or clears many activity UDF values in one change | Write |  |  |
+| `p6_update_activity_codes` | Assigns, replaces or clears activity code values of many activities in one change | Write |  |  |
+| `p6_move_activities` | Moves activities to another WBS of their project in one change | Write |  |  |
+| `p6_add_relationship` | Adds a relationship (FS, SS, FF, SF, with lag) | Write |  |  |
+| `p6_add_relationships` | Adds many relationships in one all-or-nothing change | Write |  |  |
+| `p6_update_relationship` | Changes the type or lag of a relationship | Write |  |  |
+| `p6_update_relationships` | Changes many relationships in one change | Write |  |  |
+| `p6_delete_relationship` | Deletes a relationship | Write |  |  |
+| `p6_delete_relationships` | Deletes many relationships in one change | Write |  |  |
+| `p6_set_schedule_options` | Writes a project's schedule options, or copies them from an XER file | Write |  |  |
+| `p6_create_eps` | Creates an EPS node | Write |  |  |
+| `p6_delete_activity` | Deletes an activity and everything attached to it, as P6 does | Delete or replace |  |  |
+| `p6_delete_project` | Deletes one or more projects, as P6 does | Delete or replace |  |  |
 
 **Backups, log and diagnostics**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_backup_database` | Takes a backup of the P6 database now | Write |  |
-| `p6_list_backups` | Lists the backups, automatic (before writes) and manual | Read |  |
-| `p6_restore_backup` | Puts a backup back in place, after a safety backup of the current database | Delete or replace |  |
-| `p6_edit_log` | Every confirmed write, with its parameters, before and after values | Read |  |
-| `p6_diagnose` | Configuration, database, P6 version and P6 running state at a glance | Read | yes |
-| `p6_use_database` | Switches this server to another database, XER set, P6 EPPM or SQL Server / Oracle copy already confirmed in Settings, for this session only (never saved), after your confirmation | App settings |  |
-| `p6_sql_select` | Read-only SQL on the P6 database, as a last resort | Read |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_backup_database` | Takes a backup of the P6 database now | Write |  |  |
+| `p6_list_backups` | Lists the backups, automatic (before writes) and manual | Read |  |  |
+| `p6_restore_backup` | Puts a backup back in place, after a safety backup of the current database | Delete or replace |  |  |
+| `p6_edit_log` | Every confirmed write, with its parameters, before and after values | Read |  |  |
+| `p6_diagnose` | Configuration, database, P6 version and P6 running state at a glance | Read | yes | yes |
+| `p6_use_database` | Switches this server to another database, XER set, P6 EPPM or SQL Server / Oracle copy already confirmed in Settings, for this session only (never saved), after your confirmation | App settings |  |  |
+| `p6_sql_select` | Read-only SQL on the P6 database, as a last resort | Read |  |  |
 
 **Skill shop**
 
-| Tool | What it does | Access | Basic |
-|---|---|---|---|
-| `p6_shop_search` | Searches the skill shop (ready-made P6 workflows shared on GitHub) | Read |  |
-| `p6_shop_get` | Shows one skill of the shop in full | Read |  |
-| `p6_shop_install` | Installs or updates a skill from the shop, after your confirmation | App settings |  |
+| Tool | What it does | Access | Basic | Review |
+|---|---|---|---|---|
+| `p6_shop_search` | Searches the skill shop (ready-made P6 workflows shared on GitHub) | Read |  |  |
+| `p6_shop_get` | Shows one skill of the shop in full | Read |  |  |
+| `p6_shop_install` | Installs or updates a skill from the shop, after your confirmation | App settings |  |  |
 <!-- tools:end -->
+
+## Coming in 4.0
+
+4.0 makes the tools consistent and smaller, with a few breaking changes. 3.8.0 already accepts the 4.0 forms, and
+a call that uses an old form still works but gets a `deprecations` list in its result (in English or French, as the
+other tool messages) naming the replacement. A call without an old form gets exactly what it got before. Move your
+own prompts and skills to the new forms now; the core skills of the shop move with the 4.0 release.
+
+| # | What changes in 4.0 | Migration |
+|---|---|---|
+| B1 | The hidden `confirm=True` alias of the write tools is removed | Apply a write with `dry_run=false` and the `confirmation_token` of its dry run |
+| B2 | Only the batch write tools stay: `p6_add_relationships`, `p6_update_relationships`, `p6_delete_relationships`, `p6_update_activities`, `p6_update_assignments`, `p6_update_udfs` (the six singular tools are removed) | A single edit is `items=[...]` with one item (`pairs=[...]` for a delete). For one release the removed names answer with a refusal naming the batch tool |
+| B3 | One argument vocabulary: `rel_type` for every link type (delete pairs and new activity links used `type`), `original_days` and `remaining_days` (were `original_duration_days`, `remaining_duration_days`), `other_project` for the other end of a link (was `predecessor_project`, or `project` in new activity links), `activity` for the activity of `p6_driving_path` (was `target`) | Use the new names; both work in 3.8.0 (both given with different values is refused). In 4.0 the old names are refused with the new name in the message |
+| B4 | Units: days by default (`lag_d`, `threshold_d`), hours only with `explain=True` | Read the day fields; pass `explain=True` for the hours |
+| B5 | Activity rows brief by default (no null values); `detail="full"` gives every key. `detail` and `fields` on every activity-row tool (in 3.8.0 already on `p6_driving_path`, `p6_float_origin`, `p6_get_relationships`, `p6_dangling`, `p6_compare_projects`, `p6_update_integrity`, `p6_redundant_links`; `fields` on `p6_milestones`) | Pass `detail="full"` to get 3.x rows; an absent key means null |
+| B6 | Aligned defaults and paging: `include_completed` false everywhere, `baseline_dates` on `p6_compare_projects` (was `dates`), `offset` and `limit` instead of `sample_size` (`p6_progress_check`, `p6_update_integrity`, `p6_float_analysis`), one timestamp form (ISO with T) | Use `baseline_dates`, `offset` and `limit` now (3.8.0 accepts them with the same defaults); check the defaults table of the 4.0 release notes |
+| B7 | `p6_health_check_compare` merges into `p6_health_check(compare_with=...)` | `p6_health_check(project, compare_with="previous")` runs the check and adds `compare` (works in 3.8.0) |
+| B8 | Compatibility code dropped: the `update_check` setting (folded into automatic updates), `skills_disabled`, configuration migrations from before 1.9, the conversion of 1.4 to 1.7 command files, the mcp 1.x shims (mcp 2.x required), the `P6_DB_PATH` "v2" layout of logs and backups beside the database (old logs still read for one release) | Settings shows a one-time notice on the first 4.0 start and offers a reset of an old configuration; a client configuration that sets `P6_DB_PATH` keeps working with the standard `%LOCALAPPDATA%` folders |
 
 ## Compared with XER-only MCP servers
 
@@ -754,8 +772,10 @@ Yes, under the Apache License 2.0.
 
 - **"No database configured"**: open MCP for Primavera P6 Settings, select a database, Test connection, Use this
   database, Save.
-- **A tool is "not available in the Basic profile"**: switch to Full under Tools and safety, Save, restart the
-  client.
+- **A tool is "not available in the Basic (or Review) profile"**: switch to Full under Tools and safety, Save,
+  restart the client.
+- **A result has `deprecations`**: the call used a form that 4.0 removes; the message names the replacement (see
+  [Coming in 4.0](#coming-in-40)).
 - **The client does not show the tools**: restart it completely (also from the notification area), then check
   **MCP clients**: the entry may need Repair. Ask the assistant to run `p6_diagnose`.
 - **"P6 (PM.exe) is running"**: close P6 before a write.

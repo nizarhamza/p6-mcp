@@ -7,7 +7,7 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
-- `p6_out_of_sequence` (read only, 75 tools): the out-of-sequence links of `p6_progress_check` with fix proposals.
+- `p6_out_of_sequence` (read only): the out-of-sequence links of `p6_progress_check` with fix proposals.
   Each row gives both activities (status, actual dates), the link type and lag, the date the link allows for the
   successor and how many working days its progress is ahead of it, and the effect of each P6 out-of-sequence option
   (retained logic, progress override, actual dates) on the successor's finish and float and on the predecessor's
@@ -67,6 +67,32 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   demo database built in a temp folder; the maintainer's production database file is refused), and with
   `--product` given twice runs two checkouts side by side in separate processes and prints a comparison table
   (`--rounds`, `--only`, `--json`).
+- **Review tool profile** (Settings, Tools and safety; `tool_profile: "review"`, `P6MCP_TOOL_PROFILE=review`): the
+  37 read and report tools (analysis, comparison, what-if, risk, reports) and the Excel report exports
+  (`p6_export_dashboard`, `p6_export_lookahead`), without settings, backups, edit log, SQL, XER files, P6 EPPM,
+  the skill shop, the database switch or any write tool. A new read tool joins it unless `policy.REVIEW_LEFT_OUT`
+  names it. The profile applies to every client of the PC, as Basic and Full. A configuration saved with `review`
+  is refused by older versions (they report it as a configuration error).
+- The 4.0 argument names, accepted now beside the 3.x ones: `rel_type` in delete pairs and new activity links,
+  `original_days` / `remaining_days` (activity edits and new activities), `other_project` (link tools and new
+  activity links), `activity` on `p6_driving_path`, `baseline_dates` on `p6_compare_projects`, `offset` and `limit`
+  for the samples of `p6_progress_check`, `p6_update_integrity` and `p6_float_analysis`. Both names given with
+  different values is refused. The published schemas show the 4.0 names only; the old names still work.
+- `p6_health_check(compare_with=...)`: runs the check (saving its snapshot) and adds `compare`, what
+  `p6_health_check_compare` gives for that snapshot against this run.
+- `detail` and `fields` on `p6_driving_path`, `p6_float_origin`, `p6_get_relationships`, `p6_dangling`,
+  `p6_compare_projects`, `p6_update_integrity` and `p6_redundant_links`, and `fields` on `p6_milestones`, with the
+  meaning they have on `p6_query_activities` (the row's ID keys always kept; unknown names refused with the list).
+- `explain=True` on `p6_health_check`, `p6_schedule_whatif` and `p6_schedule_risk` adds `reference`: the full
+  definitions that used to be in their descriptions.
+
+### Deprecated
+
+- Everything 4.0 removes or renames (README, Coming in 4.0): a call that uses an old form gets a `deprecations`
+  list in its result naming the replacement, in English or French. The `confirm` alias, the six singular write
+  tools (each names its batch tool), the renamed arguments and item keys, `sample_size` and
+  `p6_health_check_compare`. Results without an old form are unchanged (the 23 read tools compared with 3.7.0 on
+  real projects: no difference).
 
 ### Changed
 
@@ -91,6 +117,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   Credential Manager, which runs in the xdist group `credential_store` (with the supervisor test that reads a real
   token), with names of its own and a short retry on each step: the real store was intermittent under four
   workers.
+- Shorter tool definitions: the full tool list is 147,750 bytes of compact JSON instead of 160,205 (74 tools,
+  full profile, writes on). The two-step write flow is one short sentence per write tool plus the `dry_run`
+  description; the singular write tools point to their batch tool, which now holds the rules; the long reference
+  text of the health check, what-if and risk tools moved to `explain=True`; shared parameter descriptions are
+  shorter. No argument lost its description.
+- Docstrings and French messages no longer teach `confirm=True`: the dry-run `next` and the refusals name
+  `dry_run=false` and the `confirmation_token`.
 
 ## [3.7.0] - 2026-11-30
 

@@ -30,14 +30,18 @@ except ImportError:
     except ImportError:  # test stub: tools are called directly and raise their own errors
         ToolError = None
 try:  # always installed with mcp
-    from pydantic import Field
+    from pydantic import ConfigDict, Field
 except ImportError:  # test stub without pydantic: annotations are never evaluated
     def Field(*_a, **_k):
         return None
 
+    def ConfigDict(**k):
+        return k
+
 from p6mcp import __version__ as _pkg_version
 from p6mcp import config as _config
 from p6mcp import confirm as _confirm
+from p6mcp import deprecations as _dep
 from p6mcp import instructions as _instructions
 from p6mcp import messages as _messages
 from p6mcp import policy as _policy
@@ -50,13 +54,17 @@ from p6mcp.core.constants import (CAL_CHECK_KINDS, CSTR_TYPES, EPPM_EDIT_TOOLS, 
                                   XER_READ_ONLY)
 
 
+# Item types whose 3.x keys are renamed in 4.0 (deprecations.rename_item): the schema shows the 4.0 names only, and the
+# SDK passes the old keys through to the tool instead of dropping them (pydantic drops unknown TypedDict keys)
+OLD_KEYS_PASS = ConfigDict(extra="allow")
+
 # Parameter types shown to MCP clients (module level: the SDK evaluates the string annotations).
 # The tools keep their own runtime checks because tests and internal calls bypass validation.
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 DATETIME_PATTERN = r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$"  # what _parse_dt accepts
 Limit = Annotated[int, Field(ge=1, le=MAX_ROWS, description="Rows per page (max 200).")]
-Offset = Annotated[int, Field(ge=0, description="Rows to skip: pass next_offset from the previous page.")]
-ProjectId = Annotated[str, Field(min_length=1, description="Project ID as shown in P6 (p6_list_projects).")]
+Offset = Annotated[int, Field(ge=0, description="Rows to skip (next_offset of the previous page).")]
+ProjectId = Annotated[str, Field(min_length=1, description="Project ID (p6_list_projects).")]
 ActivityId = Annotated[str, Field(min_length=1, description="Activity ID (task_code).")]
 Status = Literal["TK_NotStart", "TK_Active", "TK_Complete"]
 RelType = Literal["FS", "SS", "FF", "SF"]
@@ -123,9 +131,9 @@ class NewEps(_NewEpsKeys, total=False):
 
 ProjectList = Annotated[Union[str, list[str]], Field(description="Project ID, or a list of Project IDs.")]
 # Parameters the server adds to every write tool (two-step flow, see p6mcp.confirm)
-DryRun = Annotated[bool, Field(description="true (default): preview only, returns the plan and a confirmation_token. "
-                                           "false: apply the previewed change (needs confirmation_token).")]
-ConfirmToken = Annotated[str, Field(description="confirmation_token returned by the dry run of this same call.")]
+DryRun = Annotated[bool, Field(description="true (default): plan and confirmation_token; false: apply, only after the "
+                                           "user's explicit yes.")]
+ConfirmToken = Annotated[str, Field(description="The dry run's confirmation_token.")]
 ConfirmText = Annotated[str, Field(description="The exact confirmation_text_required given by the dry run.")]
 LegacyConfirm = Annotated[bool, Field(description="Deprecated alias of dry_run=false (still needs the token).")]
 UdfOp = Literal["eq", "ne", "lt", "le", "gt", "ge", "contains", "empty", "not_empty"]
@@ -155,6 +163,7 @@ ActFields = Annotated[list[ActField], Field(description="Fields to return (task_
 Detail = Literal["full", "brief"]  # rows with every key (fixed shape), or without the null values
 DetailArg = Annotated[Detail, Field(description="brief: rows without their null values; full (default): every key.")]
 Explain = Annotated[bool, Field(description="True: also return the fixed texts in words (see the description).")]
+RowFields = Annotated[list[str], Field(description="Row keys to keep (ID keys always kept); default all.")]
 ACT_FIELDS: tuple[str, ...] = get_args(ActField)
 ACT_HOURS = {"orig_dur_d": "target_drtn_hr_cnt", "rem_dur_d": "remain_drtn_hr_cnt",
              "total_float_d": "total_float_hr_cnt", "free_float_d": "free_float_hr_cnt"}  # day fields, from hours
@@ -193,14 +202,12 @@ REGISTERED: dict[str, Callable] = {}  # tool -> what a client call runs (policy 
 LISTED: set[str] = set()  # tools offered to clients (fixed at startup)
 TOKENS = _confirm.TokenStore()
 # Context of the client call being run (two-step flow): {tool, params, token, expected_plan, plan}.
-# Direct calls (tests, internal use) have none and keep the plain confirm=True behaviour.
+# Direct calls (tests, internal use) have none and keep the plain confirm=True behaviour of the tool functions.
 _CALL: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("p6_call", default=None)
-WRITE_DOC = ("\n\nTwo steps: dry_run=true (default) writes nothing and returns the plan and a confirmation_token. "
-             "Show the plan; only after the user's explicit yes, call again with the same arguments, dry_run=false "
-             "and that token.")
+WRITE_DOC = "\n\nTwo steps: the dry run (default) writes nothing; show its plan, then apply with the same arguments."
 # CONFIG tools that list their choices when called without this argument (no plan, no token, nothing applied)
 LIST_WITHOUT = {"p6_use_database": "source"}
-DESTRUCTIVE_DOC = " This tool deletes or replaces data: step 2 also needs confirmation_text, given by the dry run."
+DESTRUCTIVE_DOC = " It deletes or replaces data: the apply also needs confirmation_text."
 
 
 def _before_call(tool: str) -> _config.Settings:
@@ -288,7 +295,7 @@ def _gated(fn: Callable) -> Callable:
 
         @functools.wraps(fn)
         def call(*a, **k):
-            return _in_language(run, a, k)
+            return _in_language(_dep.collecting, (run, *a), k)
         return call
 
     sig = inspect.signature(fn)
@@ -305,7 +312,10 @@ def _gated(fn: Callable) -> Callable:
         ba = sig.bind(*a, **k)
         ba.apply_defaults()
         params = dict(ba.arguments)
-        apply = bool(params.pop("confirm", False)) or dry_run is False
+        legacy = bool(params.pop("confirm", False))
+        if legacy:  # the hidden alias of dry_run=false, removed in 4.0 (B1)
+            _dep.note(_t(_dep.CONFIRM))
+        apply = legacy or dry_run is False
         ctx = {"tool": name, "params": params, "token": None, "expected_plan": None, "plan": None}
         if not apply:
             tok = _CALL.set(ctx)
@@ -356,7 +366,7 @@ def _gated(fn: Callable) -> Callable:
 
     @functools.wraps(fn)
     def call(*a, **k):
-        return _in_language(run, a, k)
+        return _in_language(_dep.collecting, (run, *a), k)
 
     # The SDK reads __signature__ as it is (no string evaluation): give it evaluated annotations.
     ev = inspect.signature(fn, eval_str=True)
@@ -388,8 +398,8 @@ def _wire(res: Any) -> Any:
 
 def _slim_schema(server, name: str) -> None:
     """Trim the input schema clients receive for a registered tool (about 15 KB of the full tool list):
-    pydantic's generated 'title' keys, which repeat each parameter's name, and the deprecated `confirm`
-    alias (still accepted: the SDK validates arguments with its own model, not with this schema)."""
+    pydantic's generated 'title' keys, which repeat each parameter's name, and the deprecated names of HIDDEN_OLD
+    (still accepted: the SDK validates arguments with its own model, not with this schema)."""
     try:
         params = server._tool_manager.get_tool(name).parameters
     except AttributeError:  # an SDK without this layout: leave the schema as it is
@@ -406,10 +416,18 @@ def _slim_schema(server, name: str) -> None:
                 strip(v)
     strip(params)
     props = params.get("properties")
-    if isinstance(props, dict) and "confirm" in props and "dry_run" in props:
-        del props["confirm"]
-        if isinstance(params.get("required"), list) and "confirm" in params["required"]:
-            params["required"].remove("confirm")
+    for old, new in HIDDEN_OLD.items():
+        if isinstance(props, dict) and old in props and new in props:
+            del props[old]
+            if isinstance(params.get("required"), list) and old in params["required"]:
+                params["required"].remove(old)
+
+
+# Arguments renamed in 4.0 (or the confirm alias): accepted until then with a deprecation notice, left out of the
+# published schema when the tool has the new name, so clients learn the 4.0 name (old name -> new name)
+HIDDEN_OLD = {"confirm": "dry_run", "original_duration_days": "original_days",
+              "remaining_duration_days": "remaining_days", "predecessor_project": "other_project",
+              "target": "activity", "sample_size": "limit", "dates": "baseline_dates"}
 
 
 def _sdk_tool_kw(server) -> dict:
@@ -447,7 +465,7 @@ def _tool(annotations: Mapping[str, bool]):
                 token = _ro_cons.set(opened)
             mark = len(opened)
             try:
-                return tool_fn(*a, **k)
+                return _dep.collecting(tool_fn, *a, **k)
             finally:
                 for c in opened[mark:]:
                     try:
@@ -527,14 +545,12 @@ FragnetType = Literal["TT_Task", "TT_Mile", "TT_FinMile"]
 
 
 class WhatIfEdit(TypedDict, total=False):
-    """One what-if edit. op add_link / delete_link / update_link: predecessor_code, successor_code,
-    rel_type, lag_days, current_type (or task_pred_id for delete / update); op duration: task_code and
-    remaining_days, original_days (not started only) or add_remaining_days (days added to the current
-    remaining duration, any status); op constraint: task_code, constraint (as p6_update_activity),
-    constraint_date; op add_activity (fragnet, in memory only): task_code (a new Activity ID), task_name,
-    original_days (in days of calendar, default the project calendar; 0 for a milestone), task_type
-    (TT_Task default, TT_Mile, TT_FinMile), wbs (a WBS code, default the project node), constraint and
-    constraint_date; link it with add_link edits after it."""
+    """One edit, by op. add_link / delete_link / update_link: predecessor_code, successor_code, rel_type,
+    lag_days, current_type (or task_pred_id for delete / update). duration: task_code with remaining_days,
+    original_days (not started only) or add_remaining_days (any status). constraint: task_code, constraint,
+    constraint_date. add_activity (fragnet, in memory): a new task_code, task_name, original_days (days of calendar,
+    default the project calendar; 0 for a milestone), task_type (TT_Task default), wbs (default the project node),
+    constraint, constraint_date; link it with add_link edits after it."""
     op: WhatIfOp
     predecessor_code: str
     successor_code: str
@@ -561,16 +577,14 @@ CutPct = Annotated[float, Field(ge=0, le=100, description="Flag duration cuts ab
 
 
 class RiskPcts(TypedDict):
-    """A triangular range in % of the remaining duration: 0 <= min_pct <= mode_pct <= max_pct (100 = unchanged)."""
+    """Triangular range in % of the remaining duration: 0 <= min_pct <= mode_pct <= max_pct (100 = unchanged)."""
     min_pct: float
     mode_pct: float
     max_pct: float
 
 
 class RiskRange(RiskPcts, total=False):
-    """A range for some activities, one selector: task_code (an Activity ID), wbs (a WBS code, full or relative
-    to the project node: every activity below it) or code_type with code_value (activities with that activity
-    code value or one of its child codes)."""
+    """A range for task_code, wbs (every activity below it) or code_type with code_value (child codes too)."""
     task_code: str
     wbs: str
     code_type: str
@@ -584,9 +598,8 @@ RiskTimeLimit = Annotated[float, Field(ge=0, description="Seconds for the whole 
 
 
 class RiskCorrelation(TypedDict, total=False):
-    """A group of activities whose drawn durations move together: coefficient 0 (independent) to 1 (the same
-    percentile of each one's range), one selector: task_codes (a list of Activity IDs), wbs (a WBS code: every
-    activity below it) or code_type with code_value (activities with that activity code value or a child code)."""
+    """Activities whose draws move together: coefficient 0 (independent) to 1, one selector: task_codes, wbs or
+    code_type with code_value."""
     coefficient: float
     task_codes: list[str]
     wbs: str
@@ -595,16 +608,15 @@ class RiskCorrelation(TypedDict, total=False):
 
 
 class RiskDays(TypedDict):
-    """A triangular range of days drawn once per firing: min <= likely <= max."""
+    """Triangular days: min <= likely <= max."""
     min: float
     likely: float
     max: float
 
 
 class RiskImpact(TypedDict, total=False):
-    """What a risk event adds when it fires: add_days (a number, or min / likely / max) to the remaining duration
-    of the activities of one selector (task_codes, wbs, or code_type with code_value), in days of each activity's
-    calendar. A P6 risk read with use_p6_risks may omit the selector: its assigned activities (TASKRISK)."""
+    """Days added to the remaining duration when it fires (days of each activity's calendar), one selector:
+    task_codes, wbs or code_type with code_value (a P6 risk may omit it: its assigned activities)."""
     add_days: Union[float, RiskDays]
     task_codes: list[str]
     wbs: str
@@ -613,7 +625,7 @@ class RiskImpact(TypedDict, total=False):
 
 
 class RiskEvent(TypedDict, total=False):
-    """A discrete risk event: id, name, probability 0 to 1 of firing in an iteration, impact."""
+    """A discrete risk: id, name, probability 0 to 1 per iteration, impact."""
     id: str
     name: str
     probability: float
@@ -662,24 +674,28 @@ class _LinkEnds(TypedDict):
 
 
 class LinkRef(_LinkEnds, total=False):
-    """A relationship to delete: type needed when the two activities are linked by several types."""
-    type: RelType
-    predecessor_project: str
+    """A relationship to delete: rel_type needed when the two activities are linked by several types; other_project:
+    the predecessor's project for a cross-project link."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x keys type and predecessor_project
+    rel_type: RelType
+    other_project: str
 
 
 class LinkNew(_LinkEnds, total=False):
-    """A relationship to add (rel_type default FS, lag_days default 0)."""
+    """A relationship to add (rel_type default FS, lag_days default 0; other_project: the predecessor's project)."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x key predecessor_project
     rel_type: RelType
     lag_days: float
-    predecessor_project: str
+    other_project: str
 
 
 class LinkEdit(_LinkEnds, total=False):
     """A relationship to change: rel_type and/or lag_days; current_type picks it among several types."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x key predecessor_project
     rel_type: RelType
     lag_days: float
     current_type: RelType
-    predecessor_project: str
+    other_project: str
 
 
 LinkRefs = Annotated[list[LinkRef], Field(description="Links by Activity IDs.")]
@@ -693,11 +709,12 @@ class _ActEditKeys(TypedDict):
 
 
 class ActEdit(_ActEditKeys, total=False):
-    """An activity (task_code) and the fields to change, as p6_update_activity takes them."""
+    """An activity (task_code) and the fields to change."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x keys original_duration_days and remaining_duration_days
     task_name: str
-    original_duration_days: float
-    remaining_duration_days: float
-    constraint: str
+    original_days: float
+    remaining_days: float
+    constraint: CstrName
     constraint_date: str
     actual_start: str
     actual_finish: str
@@ -725,11 +742,12 @@ class _NewLinkKeys(TypedDict):
 
 
 class NewLink(_NewLinkKeys, total=False):
-    """A relationship of a new activity: the other activity (of the project, of the same call, or of project=),
-    type (FS default) and lag_days (0 default)."""
-    type: RelType
+    """A relationship of a new activity: the other activity (of the project, of the same call, or of
+    other_project), rel_type (FS default) and lag_days (0 default)."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x keys type and project
+    rel_type: RelType
     lag_days: float
-    project: str
+    other_project: str
 
 
 class _NewActKeys(TypedDict):
@@ -739,9 +757,10 @@ class _NewActKeys(TypedDict):
 
 class NewActivity(_NewActKeys, total=False):
     """An activity to create (not started) and its relationships."""
+    __pydantic_config__ = OLD_KEYS_PASS  # 3.x key original_duration_days
     wbs: str
     type: ActType
-    original_duration_days: float
+    original_days: float
     calendar: str
     constraint: CstrName
     constraint_date: str

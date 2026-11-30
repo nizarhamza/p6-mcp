@@ -21,6 +21,7 @@ from p6mcp.core.writes import (
 from p6mcp.registry import CodeEdits, WbsMoves  # activity code values and WBS moves
 from p6mcp.core.writes import _act_move, _code_set, _codes_next, _moves_next
 from p6mcp.messages import _join, _t
+from p6mcp import deprecations as _dep
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
@@ -28,15 +29,16 @@ def p6_add_relationship(
     project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
     rel_type: RelType = "FS", lag_days: float = 0,
     predecessor_project: Optional[ProjectId] = None, confirm: bool = False,
+    other_project: Optional[ProjectId] = None,
 ) -> dict:
-    """Add a relationship predecessor -> successor. rel_type FS/SS/FF/SF. lag_days is converted to
-    hours with the calendar named by the project schedule option for relationship lag (predecessor
-    calendar when none is stored). predecessor_project for cross-project links. Two activities may be
-    linked once per type (e.g. SS and FF together). Dry run unless confirm=True."""
+    """Deprecated, removed in 4.0: use p6_add_relationships with one item (same keys and rules). Adds one
+    relationship predecessor -> successor."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_add_relationship", batch="p6_add_relationships"))
+    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
     _rel_code(rel_type, "rel_type")
     return _single_link(_rel_add, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
-                                            "rel_type": rel_type, "lag_days": lag_days,
-                                            "predecessor_project": predecessor_project}, confirm)
+                                            "rel_type": rel_type, "lag_days": lag_days, "other_project": other},
+                        confirm)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
@@ -44,41 +46,42 @@ def p6_update_relationship(
     project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
     rel_type: Optional[RelType] = None, lag_days: Optional[float] = None,
     predecessor_project: Optional[ProjectId] = None, current_type: Optional[RelType] = None,
-    confirm: bool = False,
+    confirm: bool = False, other_project: Optional[ProjectId] = None,
 ) -> dict:
-    """Change type and/or lag of an existing relationship. lag_days uses the same lag calendar rule
-    as p6_add_relationship. current_type selects which one when the two activities are linked by
-    several types. Dry run unless confirm=True."""
+    """Deprecated, removed in 4.0: use p6_update_relationships with one item (same keys and rules). Changes the
+    type and/or lag of one relationship."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_update_relationship", batch="p6_update_relationships"))
+    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
     if rel_type:
         _rel_code(rel_type, "rel_type")
     return _single_link(_rel_update, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
                                                "rel_type": rel_type, "lag_days": lag_days, "current_type": current_type,
-                                               "predecessor_project": predecessor_project}, confirm)
+                                               "other_project": other}, confirm)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_delete_relationship(
     project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
     predecessor_project: Optional[ProjectId] = None, current_type: Optional[RelType] = None,
-    confirm: bool = False,
+    confirm: bool = False, other_project: Optional[ProjectId] = None,
 ) -> dict:
-    """Delete a relationship. current_type selects which one when the two activities are linked
-    by several types. Dry run unless confirm=True."""
+    """Deprecated, removed in 4.0: use p6_delete_relationships with pairs=[one pair] (same keys and rules).
+    Deletes one relationship; current_type picks it when several types link the two activities."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_delete_relationship", batch="p6_delete_relationships"))
+    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
     return _single_link(_rel_delete, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
-                                               "current_type": current_type,
-                                               "predecessor_project": predecessor_project}, confirm)
+                                               "current_type": current_type, "other_project": other}, confirm)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_delete_relationships(project: ProjectId, ids: Optional[LinkIds] = None, pairs: Optional[LinkRefs] = None,
                             confirm: bool = False) -> dict:
-    """Delete many relationships in one transaction (all or nothing; dry run unless confirm=True). ids:
-    task_pred_id values of links that touch the project (either end); pairs: {predecessor_code,
-    successor_code, type (needed when several types link the pair), predecessor_project}. items: one
-    report per id, then per pair (the link removed: task_pred_id, predecessor, successor, type, lag_d;
-    or why it cannot be resolved, and then confirm writes nothing). side_effects: open activities left
-    without any predecessor or successor (LOE and WBS summary links do not count). Hard delete, as P6
-    and p6_delete_relationship do. One edit log entry per link."""
+    """Delete relationships in one transaction (all or nothing). ids: task_pred_id values of links that touch the
+    project (either end); pairs: {predecessor_code, successor_code, rel_type (needed when several types link the
+    pair), other_project (the predecessor's project)}. items: one report per id, then per pair (the link removed:
+    task_pred_id, predecessor, successor, type, lag_d; or why it cannot be resolved, and then the apply writes
+    nothing). side_effects: open activities left without any predecessor or successor (LOE and WBS summary links
+    do not count). Hard delete, as P6 does. One edit log entry per link."""
     items = [{"task_pred_id": n} for n in _items_arg(ids or [])] + _items_arg(pairs or [])
     if len(items) > MAX_BATCH:
         raise ValueError(_t("At most {n} items per call", n=MAX_BATCH))
@@ -88,22 +91,23 @@ def p6_delete_relationships(project: ProjectId, ids: Optional[LinkIds] = None, p
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_add_relationships(project: ProjectId, items: LinkNews, confirm: bool = False) -> dict:
-    """Add many relationships in one transaction (all or nothing; dry run unless confirm=True). Item:
-    {predecessor_code, successor_code, rel_type (FS default), lag_days (0 default, days of the lag
-    calendar rule as in p6_add_relationship), predecessor_project}. items: one report per item
-    (task_pred_id from NEXTKEY, or the error); side_effects as in p6_delete_relationships (empty for
-    additions). One edit log entry per link."""
+    """Add relationships predecessor -> successor in one transaction (all or nothing). Item: {predecessor_code,
+    successor_code, rel_type FS/SS/FF/SF (default FS), lag_days (default 0, converted to hours with the calendar
+    the project's relationship lag option names, the predecessor's when none is stored), other_project (the
+    predecessor's project, for a cross-project link)}. Two activities may be linked once per type (e.g. SS and FF
+    together). items: one report per item (task_pred_id from NEXTKEY, or the error); side_effects as in
+    p6_delete_relationships (empty for additions). One edit log entry per link."""
     items = _items_arg(items)
     return _link_batch(project, items, "add", confirm, _rel_add, _t("Add {n} relationship(s)", n=len(items)))
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_relationships(project: ProjectId, items: LinkEdits, confirm: bool = False) -> dict:
-    """Change type and/or lag of many relationships in one transaction (all or nothing; dry run unless
-    confirm=True). Item: {predecessor_code, successor_code, rel_type, lag_days, current_type (picks
-    the link when several types link the pair), predecessor_project}, as p6_update_relationship.
-    items: one report per item; side_effects as in p6_delete_relationships (empty: no link is
-    removed). One edit log entry per link."""
+    """Change the type and/or lag of relationships in one transaction (all or nothing). Item: {predecessor_code,
+    successor_code, rel_type, lag_days (lag calendar rule as p6_add_relationships), current_type (picks the link
+    when several types link the pair), other_project}; a type that already links the pair is refused. items: one
+    report per item; side_effects as in p6_delete_relationships (empty: no link is removed). One edit log entry
+    per link."""
     items = _items_arg(items)
     return _link_batch(project, items, "update", confirm, _rel_update,
                        _t("Change {n} relationship(s)", n=len(items)))
@@ -122,24 +126,18 @@ def p6_update_activity(
     physical_pct: Optional[Pct] = None,
     allow_after_data_date: bool = False,
     confirm: bool = False,
+    original_days: Optional[NonNegDays] = None,
+    remaining_days: Optional[NonNegDays] = None,
 ) -> dict:
-    """Edit one activity. Planned dates are not editable: move work with durations,
-    logic or constraints, then F9 in P6. constraint: one of
-    none, start_on_or_after, start_on_or_before, start_on, finish_on_or_after,
-    finish_on_or_before, finish_on, mandatory_start, mandatory_finish, as_late_as_possible.
-    Dates as 'YYYY-MM-DD HH:MM' ('T' and seconds accepted). A date alone takes the first shift
-    start of the activity calendar (actual start, start constraints) or its last shift end (actual
-    finish, finish constraints) and is refused on a non-work day; an explicit time is kept.
-    Durations must be 0 or more, physical_pct 0 to 100, the actual finish not before the actual
-    start; actual dates after the data date need allow_after_data_date=True. Setting actual_start
-    makes it In Progress, actual_finish makes it Completed. A milestone has one date: either actual
-    date sets both and makes it Completed (a date alone: first shift start for a start milestone,
-    last shift end for a finish milestone). Dry run unless confirm=True."""
+    """Deprecated, removed in 4.0: use p6_update_activities with one item (same keys and rules). Edits one
+    activity."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_update_activity", batch="p6_update_activities"))
+    orig = _dep.pick("original_days", original_days, "original_duration_days", original_duration_days)
+    rem = _dep.pick("remaining_days", remaining_days, "remaining_duration_days", remaining_duration_days)
     it = {k: v for k, v in (
-        ("task_code", task_code), ("task_name", task_name), ("original_duration_days", original_duration_days),
-        ("remaining_duration_days", remaining_duration_days), ("constraint", constraint),
-        ("constraint_date", constraint_date), ("actual_start", actual_start), ("actual_finish", actual_finish),
-        ("physical_pct", physical_pct)) if v is not None}
+        ("task_code", task_code), ("task_name", task_name), ("original_days", orig), ("remaining_days", rem),
+        ("constraint", constraint), ("constraint_date", constraint_date), ("actual_start", actual_start),
+        ("actual_finish", actual_finish), ("physical_pct", physical_pct)) if v is not None}
     if allow_after_data_date:
         it["allow_after_data_date"] = True
     _act_check(it)  # a malformed value fails before any lock or backup
@@ -156,11 +154,16 @@ def p6_update_activity(
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_activities(project: ProjectId, items: ActEdits, confirm: bool = False) -> dict:
-    """Edit many activities in one transaction (all or nothing; dry run unless confirm=True), for a
-    progress update: actual dates, remaining durations, physical %, names, constraints. Item: {task_code,
-    task_name, original_duration_days, remaining_duration_days, constraint, constraint_date, actual_start,
-    actual_finish, physical_pct, allow_after_data_date}, each with the rules of p6_update_activity. items:
-    one report per item (its plan or the error); one edit log entry per activity. At most 500 items."""
+    """Edit activities in one transaction (all or nothing), e.g. a progress update. Item: {task_code, task_name,
+    original_days, remaining_days (days of the activity calendar, 0 or more), constraint, constraint_date,
+    actual_start, actual_finish, physical_pct (0 to 100), allow_after_data_date}. Planned dates are not editable:
+    move work with durations, logic or constraints, then F9 in P6. Dates 'YYYY-MM-DD HH:MM' ('T' and seconds
+    accepted); a date alone takes the first shift start of the activity calendar (actual start, start
+    constraints) or its last shift end (actual finish, finish constraints) and is refused on a non-work day. The
+    actual finish is not before the actual start; actual dates after the data date need
+    allow_after_data_date=True. actual_start makes it In Progress, actual_finish Completed; a milestone has one
+    date: either actual date sets both and completes it. items: one report per item (its plan or the error); one
+    edit log entry per activity. At most 500 items."""
     items = _items_arg(items)
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
@@ -173,20 +176,17 @@ def p6_update_activities(project: ProjectId, items: ActEdits, confirm: bool = Fa
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_add_activities(project: ProjectId, items: NewActivities, confirm: bool = False) -> dict:
-    """Create activities in a project, with their relationships, in one transaction (all or nothing; dry run
-    unless confirm=True). Item: {task_code (new Activity ID, unique in the project), task_name, wbs (WBS code as
-    p6_list_wbs shows it, or a unique WBS name; default the project node), type (task (default),
-    resource_dependent, start_milestone, finish_milestone, level_of_effort, wbs_summary), original_duration_days
-    (days of the activity calendar; task and resource dependent default to the admin preference; none for
-    milestones, level of effort and WBS summary), calendar (name of a global or project calendar; default the
-    project calendar), constraint and constraint_date (as p6_update_activity), predecessors and successors
-    [{task_code, type (FS default), lag_days (0 default, lag calendar rule as p6_add_relationship), project
-    (another project)}]: they may name activities of the same call}. New activities are Not Started, remaining
-    = original duration, physical % 0, duration and % complete types from the project defaults; their dates sit
-    at the data date until F9 (late dates and float empty). Refused: an Activity ID already used or too long, an
-    unknown WBS or calendar, a relationship P6 would refuse, a logic loop the new relationships close. items:
-    one report per activity (task_id from NEXTKEY, links with task_pred_id, or the errors). One edit log entry
-    per activity and per relationship. At most 500 items. Then press F9 in P6."""
+    """Create activities (Not Started) with their relationships in one transaction (all or nothing). Item:
+    {task_code (a new Activity ID), task_name, wbs (WBS code as p6_list_wbs shows it, or a unique WBS name; default
+    the project node), type (default task), original_days (days of the activity calendar; task and resource
+    dependent default to the admin preference; none for milestones, level of effort and WBS summary), calendar
+    (a global or project calendar name; default the project calendar), constraint and constraint_date,
+    predecessors and successors [{task_code (also of the same call), rel_type, lag_days, other_project}]}.
+    Remaining = original duration, physical % 0, duration and % complete types from the project defaults; dates
+    sit at the data date until F9 (late dates and float empty). Refused: an Activity ID already used or too long,
+    an unknown WBS or calendar, a relationship P6 would refuse, a logic loop. items: one report per activity
+    (task_id, links with task_pred_id, or the errors). One edit log entry per activity and per relationship. At
+    most 500 items. Then press F9 in P6."""
     items = _items_arg(items)
     with _write_session(confirm) as (con, backup):
         b = _act_add_batch(con, project, items)
@@ -207,16 +207,9 @@ def p6_update_assignment(
     remaining_units: Optional[NonNegQty] = None, at_completion_units: Optional[NonNegQty] = None,
     confirm: bool = False,
 ) -> dict:
-    """Set the units of one resource assignment, as P6 recalculates them. Pick it by task_code plus
-    resource (Resource ID) or role, or by taskrsrc_id (p6_get_activity assignments). at_completion_units
-    = actual + remaining (sets remaining; not with remaining_units). Rules: actual units need a started
-    activity, a completed one keeps 0 remaining; a not started activity whose project links budget and
-    at completion keeps them equal (one value moves both); costs = units x price/unit when the cost is
-    linked to units; units/time follow (Fixed Duration types only: durations never change); the
-    activity's labor / nonlabor unit totals follow. Dates are not affected. P6's summary tables
-    (SUMTASK, SUMTASKSPREAD, SUMTRSRC) are never written: summaries_stale {stale, tables {table:
-    rows the change leaves out of date}, refreshed (always empty), advice (run Summarize in P6)}.
-    Dry run unless confirm=True."""
+    """Deprecated, removed in 4.0: use p6_update_assignments with one item (same keys and rules). Sets the units
+    of one resource assignment."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_update_assignment", batch="p6_update_assignments"))
     it = {k: v for k, v in (
         ("task_code", task_code), ("resource", resource), ("role", role), ("taskrsrc_id", taskrsrc_id),
         ("budgeted_units", budgeted_units), ("actual_units", actual_units), ("remaining_units", remaining_units),
@@ -237,11 +230,15 @@ def p6_update_assignment(
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = False) -> dict:
-    """Set the units of many assignments in one transaction (all or nothing; dry run unless
-    confirm=True). Item: {task_code, resource, role, taskrsrc_id, budgeted_units, actual_units,
-    remaining_units, at_completion_units}, as p6_update_assignment. items: one report per item
-    (assignment before / after, or the error). One edit log entry per assignment. summaries_stale
-    as p6_update_assignment, for every applied item."""
+    """Set the units of resource assignments in one transaction (all or nothing), as P6 recalculates them. Item:
+    {taskrsrc_id (p6_get_activity assignments), or task_code with resource (Resource ID) or role, then
+    budgeted_units, actual_units, remaining_units, at_completion_units (= actual + remaining: sets remaining; not
+    with remaining_units)}. Actual units need a started activity, a completed one keeps 0 remaining; a not
+    started activity whose project links budget and at completion keeps them equal; costs = units x price/unit
+    when linked to units; units/time follow (durations never change); the activity's unit totals follow; dates
+    are not affected. items: one report per item (assignment before / after, or the error). One edit log entry
+    per assignment. summaries_stale {stale, tables {table: rows left out of date}, refreshed, advice}: P6's
+    summary tables are never written (run Summarize in P6)."""
     items = _items_arg(items)
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
@@ -267,21 +264,21 @@ def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = F
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_udf(project: ProjectId, task_code: ActivityId, udf: str, value: Optional[UdfValue] = None,
                   clear: bool = False, confirm: bool = False) -> dict:
-    """Set one activity UDF value (a 'User Defined' column of P6, labels in p6_list_udfs), or remove it
-    with clear=True. value per data type: text (255 characters max), number (2 decimals), integer,
-    cost, start_date / finish_date 'YYYY-MM-DD[ HH:MM]' (a date alone is stored at 00:00), indicator
-    UDF_G0..UDF_G4 (as P6 stores the icons), code (short name or name of a UDF code). Formula UDFs
-    are refused (P6 computes them). Dates and float are not affected (no F9 needed). Dry run unless
-    confirm=True."""
+    """Deprecated, removed in 4.0: use p6_update_udfs with one item (same keys and rules). Sets or clears one
+    activity UDF value."""
+    _dep.note(_t(_dep.SINGULAR, tool="p6_update_udf", batch="p6_update_udfs"))
     return _udf_next(_single_link(_udf_set, project, {"task_code": task_code, "udf": udf, "clear": bool(clear),
                                                       **({"value": value} if value is not None else {})}, confirm))
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_udfs(project: ProjectId, items: UdfEdits, confirm: bool = False) -> dict:
-    """Set or clear many activity UDF values in one transaction (all or nothing; dry run unless
-    confirm=True). Item: {task_code, udf, value} or {task_code, udf, clear: true}, as p6_update_udf.
-    items: one report per item (udf before / after, or the error). One edit log entry per value."""
+    """Set or clear activity UDF values ('User Defined' columns of P6, labels in p6_list_udfs) in one transaction
+    (all or nothing). Item: {task_code, udf, value} or {task_code, udf, clear: true}. value per data type: text
+    (255 characters max), number (2 decimals), integer, cost, start_date / finish_date 'YYYY-MM-DD[ HH:MM]' (a date
+    alone is stored at 00:00), indicator UDF_G0..UDF_G4, code (short name or name of a UDF code). Formula UDFs are
+    refused. Dates and float are not affected (no F9 needed). items: one report per item (udf before / after, or
+    the error). One edit log entry per value."""
     items = _items_arg(items)
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
@@ -300,8 +297,7 @@ def p6_update_udfs(project: ProjectId, items: UdfEdits, confirm: bool = False) -
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_activity_codes(project: ProjectId, items: CodeEdits, confirm: bool = False) -> dict:
-    """Assign or clear activity code values in one transaction (all or nothing; dry run unless
-    confirm=True). Item: {task_code, code_type, code_value} assigns the value (it replaces the activity's
+    """Assign or clear activity code values in one transaction (all or nothing). Item: {task_code, code_type, code_value} assigns the value (it replaces the activity's
     current value of that type: P6 keeps one per type), {task_code, code_type, clear: true} removes it.
     code_type: the type name as the project sees it (its own project codes, then its EPS codes, then
     global codes; case ignored). code_value: the code's short name, else its path (e.g. 'CON.MEC'), else
@@ -321,8 +317,7 @@ def p6_update_activity_codes(project: ProjectId, items: CodeEdits, confirm: bool
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_move_activities(project: ProjectId, items: WbsMoves, confirm: bool = False) -> dict:
-    """Move activities to another WBS node of the same project in one transaction (all or nothing; dry
-    run unless confirm=True). Item: {task_code, wbs}; wbs: the WBS code as p6_list_wbs shows it (with or
+    """Move activities to another WBS node of the same project in one transaction (all or nothing). Item: {task_code, wbs}; wbs: the WBS code as p6_list_wbs shows it (with or
     without the leading Project ID, e.g. 'DEMO-A.CON' or 'CON'), else the WBS name when one node of the
     project has it. The project node itself is allowed (P6 keeps activities directly under the project);
     a WBS of another project is refused. items: one report per item (move: from_wbs, to_wbs,
@@ -359,7 +354,7 @@ def p6_delete_activity(project: ProjectId, task_code: ActivityId, force: bool = 
     log REFRDEL): relationships both ways, resource assignments (with their period actuals, timesheet
     hours and codes), activity code assignments, UDF values, notebooks, steps, expenses, documents,
     risks, feedback, discussions and any other table of the schema with its task_id; an issue raised
-    on it is kept with the activity cleared. Dry run unless confirm=True: lists what would be removed
+    on it is kept with the activity cleared. The dry run lists what would be removed
     (would_remove: every relationship with type and lag; assignments, codes, UDFs, notebooks first 50;
     steps and expenses), rows per table (counts) and side_effects (open activities left without any
     predecessor or successor). Refused when the activity has an actual start or finish unless
@@ -445,5 +440,5 @@ def p6_delete_activity(project: ProjectId, task_code: ActivityId, force: bool = 
         if not confirm:
             res.update(would_refuse=bool(reasons), refuse_reasons=reasons)
             if reasons:
-                res["next"] = _t("confirm=True would be refused: {reasons}", reasons=_join(" ", reasons))
+                res["next"] = _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))
         return res

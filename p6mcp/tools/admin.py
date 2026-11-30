@@ -111,7 +111,7 @@ def p6_list_backups(offset: Offset = 0, limit: Limit = 200) -> dict:
 def p6_restore_backup(name: str, confirm: bool = False) -> dict:
     """Replace the database with a backup from the backup folder (name as p6_list_backups shows it).
     Dry run: the backup's projects compared with the current ones (only_in_backup, only_in_database,
-    changed data date or last schedule date). confirm=True: refused while P6 is running; checks the
+    changed data date or last schedule date). The apply: refused while P6 is running; checks the
     backup (PRAGMA quick_check), takes a safety backup of the current database (kind pre_restore),
     copies the backup in with the SQLite backup API and logs the restore in the edit log (logged
     edits made after the backup was taken become undone). Afterwards open P6 and check the projects."""
@@ -152,8 +152,8 @@ def p6_restore_backup(name: str, confirm: bool = False) -> dict:
         return {"applied": False, "error": mismatch, **base}
     if not confirm:
         return {"dry_run": True, "would_do": plan, **base,
-                "next": _t("Call again with confirm=True to restore (the local working copy only).")
-                if _state.SETTINGS.eppm else _t("Call again with confirm=True to restore (P6 must be closed).")}
+                "next": _t("Call again with dry_run=false and the confirmation_token to restore (the local working copy only).")
+                if _state.SETTINGS.eppm else _t("Call again with dry_run=false and the confirmation_token to restore (P6 must be closed).")}
     err = _guard_write()
     if err:
         raise RuntimeError(err)
@@ -227,7 +227,7 @@ def p6_list_eps(order: EpsOrder = "seq", offset: Offset = 0, limit: Limit = 200)
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_create_eps(eps_id: str, eps_name: str, parent_eps: Optional[str] = None,
                   confirm: bool = False) -> dict:
-    """Create an EPS node (top level, or under parent_eps). Dry run unless confirm=True.
+    """Create an EPS node (top level, or under parent_eps).
     Check the result in P6 (Enterprise > EPS) after the first use."""
     with _write_session(confirm) as (con, backup):
         if any(n["eps_id"] == eps_id for n in _eps_nodes(con)):
@@ -253,7 +253,7 @@ def p6_set_schedule_options(project: ProjectId, options: Optional[SchedValues] =
                             key_activity: Optional[str] = None, level_priority_list: Optional[LevelPriority] = None,
                             check_options: Optional[SchedValues] = None, confirm: bool = False) -> dict:
     """Write a project's schedule options (P6 Tools > Schedule > Options, stored in PROJPROP
-    'scheduling'). Dry run unless confirm=True; the result lists old and new values, changes first.
+    'scheduling'). The result lists old and new values, changes first.
     from_xer: take every option from that XER's SCHEDOPTIONS (xer_project picks the project); the
     XER key activity is mapped by Activity ID, -99 (none) with a warning when it has no match.
     options: {name: value} with the names p6_schedule_options shows (Y/N flags, numbers, enumerations
@@ -345,8 +345,8 @@ def p6_delete_project(project: ProjectList, include_baselines: bool = True, allo
     assignments, project activity code types and codes, UDF values, notebooks, steps, issues,
     thresholds, documents, PROJPROP rows, project calendars and every other table with a proj_id,
     task_id, wbs_id or assignment id of the project. Rows are hard-deleted like a P6 GUI delete
-    (P6's triggers log them in REFRDEL). Dry run unless confirm=True: it performs the delete in a
-    transaction, returns rows per table, and rolls back.
+    (P6's triggers log them in REFRDEL). The dry run performs the delete in a transaction, returns
+    rows per table, and rolls back.
     include_baselines: also delete the baselines of these projects (False: they are detached and
     become ordinary projects in the same EPS). Projects whose project baseline is deleted lose that
     link (sum_base_proj_id cleared). Templates (WS_Template) are refused unless allow_templates=True.
@@ -454,7 +454,7 @@ def p6_delete_project(project: ProjectList, include_baselines: bool = True, allo
         if not confirm:
             res.update(would_refuse=bool(reasons), refuse_reasons=reasons)
             if reasons:
-                res["next"] = _t("confirm=True would be refused: {reasons}", reasons=_join(" ", reasons))
+                res["next"] = _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))
         elif res.get("applied"):
             res["next"] = _t("Open P6: the projects are gone. Reschedule (F9) the projects listed in "
                              "cross_project_links.")

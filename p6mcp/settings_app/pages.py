@@ -628,13 +628,14 @@ class ToolsPage(QWidget):
         super().__init__()
         self.win = win
         lay = QVBoxLayout(self)
-        n_basic, n_all = len(policy.BASIC_TOOLS), len(policy.TOOL_KIND)
+        n_basic, n_review, n_all = len(policy.BASIC_TOOLS), len(policy.REVIEW_TOOLS), len(policy.TOOL_KIND)
 
         box, bl = group(tr("tools.profile"))
         self.basic = Radio(tr("tools.basic", n=n_basic))
+        self.review = Radio(tr("tools.review", n=n_review))
         self.full = Radio(tr("tools.full", n=n_all))
         self.grp = QButtonGroup(self)
-        for b in (self.basic, self.full):
+        for b in (self.basic, self.review, self.full):
             self.grp.addButton(b)
             bl.addWidget(b)
         self.grp.buttonClicked.connect(self._profile)
@@ -702,12 +703,12 @@ class ToolsPage(QWidget):
         self.refresh()
 
     def access_keys(self) -> list[list[QWidget]]:
-        return [[self.basic, self.full, self.allow, self.backup, self.block, self.shop]]
+        return [[self.basic, self.review, self.full, self.allow, self.backup, self.block, self.shop]]
 
     def refresh(self) -> None:
         d = self.win.data
         full = d.get("tool_profile") == "full"
-        (self.full if full else self.basic).setChecked(True)
+        (self.full if full else self.review if d.get("tool_profile") == "review" else self.basic).setChecked(True)
         src = d.get("data_source")
         # XER-only mode and a P6 Professional SQL Server / Oracle copy never write; P6 EPPM mode writes its local
         # working copy (sent to the server only by a push)
@@ -738,7 +739,7 @@ class ToolsPage(QWidget):
         self.refresh()
 
     def _profile(self, *_):
-        self._set(tool_profile="full" if self.full.isChecked() else "basic")
+        self._set(tool_profile="full" if self.full.isChecked() else "review" if self.review.isChecked() else "basic")
 
     def _allow(self, checked: bool) -> None:
         if checked and not ask(self, tr("tools.allow"), tr("tools.allow.ask")):

@@ -49,8 +49,10 @@ def test_batch_is_all_or_nothing(p6):
 
 
 def test_single_tool_keeps_its_answers(p6):
-    assert p6.call("p6_update_activity", project="DEMO-A", task_code="A1020") == {
-        "applied": False, "error": "Nothing to change."}
+    res = p6.call("p6_update_activity", project="DEMO-A", task_code="A1020")
+    assert res.pop("deprecations") == ["p6_update_activity is removed in 4.0: use p6_update_activities with "
+                                       "items=[...] (one item for a single edit)."]
+    assert res == {"applied": False, "error": "Nothing to change."}
     with pytest.raises(ValueError, match="duration must be 0 or more"):
         p6.call("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=-1)
     dry = p6.call("p6_update_activity", project="DEMO-A", task_code="A1030", actual_start="2026-04-01",

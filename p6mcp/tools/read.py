@@ -13,11 +13,11 @@ from p6mcp.core.constants import (
 )
 from p6mcp.registry import (
     ActFields, ActivityId, CpMode, DateStr, Depth, DetailArg, Direction, Limit, Offset, PathNo, ProjectId, ProjOrder,
-    Status, _tool, UdfFilters, UdfNames,
+    RowFields, Status, _tool, UdfFilters, UdfNames,
 )
 from p6mcp.core.db import (
     _act_from, _act_row, _act_view, _alive, _baseline_pid, _bound, _brief, _brief_on, _cols, _connect, _db_dt, _dict,
-    _num, _page, _project_id, _slice, _task,
+    _num, _page, _project_id, _row_fields, _shape, _slice, _task,
 )
 from p6mcp.core.props import _lag_info
 from p6mcp.core.editlog import _schedule_state
@@ -203,21 +203,16 @@ def p6_query_activities(
     limit: Limit = 50,
     detail: DetailArg = "full",
 ) -> dict:
-    """Search activities, one page: {total, offset, returned, next_offset, rows}, ordered by start
-    (actual, else early) then Activity ID. status: TK_NotStart, TK_Active or TK_Complete. Dates as
-    YYYY-MM-DD (finish_before includes that day). wbs_name_contains matches the name of the
-    activity's own WBS node only, not its parents: for a whole branch use p6_list_wbs, or an
-    activity code filter. Durations and float in days of each activity's
-    calendar. code_type (activity code type name, e.g. 'Discipline'; the project's own type wins over
-    an EPS or global one) keeps activities with a code of that type; code_value narrows it to a code
-    by path ('CON.MEC'), short name ('MEC': every match) or name, with its child codes unless
-    include_child_codes=False; code_filter tells what was matched. fields= keeps task_code plus the
-    fields named, e.g. ['task_name', 'early_start_date', 'early_end_date', 'total_float_d'], for
-    smaller pages. UDFs (user defined columns, p6_list_udfs): udf_filter = [{udf: label, op, value}],
-    all to hold; op eq (default), ne, lt, le, gt, ge, contains (text), empty, not_empty; a date alone
-    covers the whole day; udf_filter (info) tells what was used. udfs = labels added to each row as
-    udfs {label: value} (None when empty). detail='brief' leaves the null values out of the rows (fields=
-    still applies; udfs kept whole)."""
+    """Search activities, one page {total, offset, returned, next_offset, rows} ordered by start (actual, else
+    early) then Activity ID. Dates YYYY-MM-DD (finish_before includes that day). wbs_name_contains matches the name
+    of the activity's own WBS node only (a whole branch: p6_list_wbs or a code filter). Durations and float in days
+    of each activity's calendar. code_type (activity code type name, e.g. 'Discipline'; the project's own type wins
+    over an EPS or global one) keeps activities with a code of that type; code_value narrows it by path ('CON.MEC'),
+    short name ('MEC': every match) or name, with child codes unless include_child_codes=False; code_filter tells
+    what matched. fields= keeps task_code plus the fields named, for smaller pages. udf_filter: UDF conditions (labels
+    as p6_list_udfs shows them), all to hold; a date alone covers the whole day; udf_filter (info) tells what was
+    used. udfs: labels added to each row as udfs {label: value} (None when empty). detail='brief' drops the null
+    values of the rows (fields= still applies; udfs kept whole)."""
     if status is not None and status not in get_args(Status):
         raise ValueError(_t("status must be one of {statuses}", statuses=list(get_args(Status))))
     row_fn = _act_row(fields, detail)
@@ -381,17 +376,24 @@ def p6_list_udfs(table: str = "TASK", project: Optional[ProjectId] = None, name_
     return res
 
 
+REL_ROW = ("direction", "task_pred_id", "other_code", "other_name", "other_project", "type", "lag_h", "lag_d")
+
+
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_get_relationships(project: ProjectId, task_code: ActivityId, direction: Direction = "both",
-                         offset: Offset = 0, limit: Limit = 100) -> dict:
+                         offset: Offset = 0, limit: Limit = 100, fields: Optional[RowFields] = None,
+                         detail: DetailArg = "full") -> dict:
     """Relationships of an activity, one page: {total, offset, returned, next_offset, rows, lag_rule}.
     direction: pred, succ or both. Lag in hours (lag_h) and days (lag_d); lag_rule tells which
-    calendar converts lag days (project schedule option, predecessor calendar by default)."""
+    calendar converts lag days (project schedule option, predecessor calendar by default). fields= keeps
+    task_pred_id and the keys named; detail='brief' drops null values."""
     if direction not in get_args(Direction):
         raise ValueError(_t("direction must be pred, succ or both"))
+    flds, brief = _row_fields(fields, REL_ROW), _brief_on(detail)
     con = _connect()
     t = _task(con, project, task_code)
     res = _rel_page(con, t, direction, offset, limit)
+    res["rows"] = _shape(res["rows"], flds, brief, ("task_pred_id",))
     res["lag_rule"] = _lag_info(con, t["proj_id"])
     return res
 

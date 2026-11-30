@@ -11,8 +11,8 @@ from typing import Mapping, Optional, get_args
 
 from p6mcp.core.constants import ACT_LINKS_CAP, CSTR_FINISH, _cstr_label, SQL_PAGE_BYTES, SUMMARY_TYPES
 from p6mcp.registry import (
-    ActivityId, CompareTo, CutPct, Limit, NonNegDays, Offset, ProjectId, RiskIterations, RiskPcts, RiskRanges, _tool,
-    WhatIfEdits,
+    ActivityId, CompareTo, CutPct, Explain, Limit, NonNegDays, Offset, ProjectId, RiskIterations, RiskPcts, RiskRanges,
+    _tool, WhatIfEdits,
 )
 from p6mcp.registry import RiskCorrelations, RiskEvents, RiskTimeLimit, RiskWorkers
 from p6mcp.core.db import _check_page, _connect, _days, _db_dt, _fmt_dt, _num, _prefer, _project_id, _slice
@@ -122,43 +122,59 @@ def p6_cpm_validate(project: ProjectId, offset: Offset = 0, limit: Limit = 50) -
     return out
 
 
+WHATIF_REFERENCE = {  # explain=True: the reference text of the what-if (English, as the tool descriptions)
+    "edits": "applied in order: add, delete or update links, durations, constraints, new activities; lag days and "
+             "durations in days of the lag rule and activity calendars.",
+    "compare_to": "'current' (P6's last F9 as stored) or 'engine' (the engine on the unchanged network: isolates the "
+                  "edits from any engine difference).",
+    "project_finish": "{before, after, delta_cd (calendar days), delta_wd (working days of the finish activity)}.",
+    "milestones": "given, else the finish activity and every constrained activity, with finish and total float before "
+                  "/ after.",
+    "float_change": "open activities (LOE and WBS summary left out) critical and with negative float before and after "
+                    "under the project's critical definition (total float threshold, or the longest path the engine "
+                    "computes), became_critical (count and up to 50 rows by float after) and no_longer_critical.",
+    "longest_path_change": "open activities that joined (up to 50 rows) or left the longest path.",
+    "rows": "page of changed activities (early dates or total float moved by more than a minute), largest finish "
+            "change first.",
+    "engine": "match rate of the unchanged network against the F9 (trusted at 0.99); engine_version.",
+    "assumptions": "flags only, the run is never refused: duration_cuts (cut by more than max_cut_pct, default 30, of "
+                   "the original or remaining duration), open_ends (open activities left without a predecessor or "
+                   "successor, or without a link to their start or from their finish, by a deleted or retyped link), "
+                   "hard_constraints (new mandatory, must or no later than constraints), negative_lags, ss_zero_lag "
+                   "(with starts_together and overlap_d), near_critical (became near critical: total float within "
+                   "near_critical_days, default 10, of the critical limit), finish_convergence (links driving the "
+                   "activities on the project finish, before and after), flag_count, and dcma: p6_health_check's "
+                   "DCMA checks before and after the edits, in memory with no snapshot (failed_before, failed_after, "
+                   "newly_failed, no_longer_failed, changed; dcma=False skips them). The caveat says the dates are "
+                   "calculated the way P6 would, not checked against crews, materials or access.",
+    "fragnet": "add_activity edits add new activities in memory only (a new Activity ID, name, original_days in days "
+               "of calendar (default the project calendar), task_type TT_Task / TT_Mile / TT_FinMile, wbs code "
+               "(default the project node), optional constraint); add_link then links them to each other or to "
+               "existing activities (a link that closes a loop is refused with the loop). The result adds fragnet: "
+               "activities (engine dates, total and free float, critical, links, driven_by, drives_finish), impact "
+               "(project finish and milestones before / after, delay_cd and delay_wd in working days of the project "
+               "calendar; milestones given, else every open milestone) and driving_path (the chain whose "
+               "relationships set the dates, from the fragnet to the project finish). Fragnet activities count as "
+               "new activities in the assumptions and DCMA blocks; the changed rows and float_change cover the "
+               "existing activities.",
+}
+
+
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: CompareTo = "current",
                        milestones: Optional[list[ActivityId]] = None, offset: Offset = 0, limit: Limit = 50,
                        max_cut_pct: CutPct = WHATIF_CUT_PCT, near_critical_days: NonNegDays = 10,
-                       dcma: bool = True) -> dict:
-    """What-if scheduling in memory (the database is never written): applies the edits in order (add,
-    delete or update links, durations, constraints; lag days and durations in days of the lag rule and
-    activity calendars), runs this server's CPM engine and compares with compare_to: 'current' (P6's
-    last F9 as stored) or 'engine' (the engine on the unchanged network: isolates the edits from any
-    engine difference). project_finish {before, after, delta_cd (calendar days), delta_wd (working days
-    of the finish activity)}; milestones (given, else the finish activity and every constrained
-    activity) with finish and total float before / after; float_change: open activities (LOE and WBS
-    summary left out) critical and with negative float before and after under the project's critical
-    definition (total float threshold, or the longest path the engine computes), became_critical (count
-    and up to 50 rows by float after) and no_longer_critical; longest_path_change: open activities that
-    joined (up to 50 rows) or left the longest path; page of changed activities (early dates or
-    total float moved by more than a minute), largest finish change first. engine: match rate of the
-    unchanged network against the F9 (trusted at 0.99); engine_version. assumptions (flags only, the run is
-    never refused): duration_cuts (cut by more than max_cut_pct, default 30, of the original or remaining
-    duration), open_ends (open activities left without a predecessor or successor, or without a link to
-    their start or from their finish, by a deleted or retyped link), hard_constraints (new mandatory, must
-    or no later than constraints), negative_lags, ss_zero_lag (with starts_together and overlap_d),
-    near_critical (became near critical: total float within near_critical_days, default 10, of the critical
-    limit), finish_convergence (links driving the activities on the project finish, before and after),
-    flag_count, and dcma: p6_health_check's DCMA checks before and after the edits, in memory with no
-    snapshot (failed_before, failed_after, newly_failed, no_longer_failed, changed; dcma=False skips them).
-    caveat: the dates are calculated the way P6 would, not checked against crews, materials or access.
-    Fragnet (time impact analysis): add_activity edits add new activities in memory only (a new Activity ID,
-    name, original_days in days of calendar (default the project calendar), task_type TT_Task / TT_Mile /
-    TT_FinMile, wbs code (default the project node), optional constraint); add_link then links them to each
-    other or to existing activities (a link that closes a loop is refused with the loop). With them the result
-    adds fragnet: activities (engine dates, total and free float, critical, links, driven_by, drives_finish),
-    impact (project finish and milestones before / after, delay_cd and delay_wd in working days of the project
-    calendar; milestones given, else every open milestone) and driving_path (the chain whose relationships set
-    the dates, from the fragnet to the project finish). Fragnet activities count as new activities in the
-    assumptions and DCMA blocks; the changed rows and float_change cover the existing activities.
-    Changes to make for real: the write tools, then F9 in P6."""
+                       dcma: bool = True, explain: Explain = False) -> dict:
+    """What-if scheduling in memory (the database is never written): applies the edits in order, runs this
+    server's CPM engine and compares with compare_to: 'current' (P6's last F9) or 'engine' (the engine on the
+    unchanged network: isolates the edits). Result: project_finish {before, after, delta_cd, delta_wd}; milestones
+    (given, else the finish activity and the constrained ones) before / after; float_change (became and no longer
+    critical, negative float); longest_path_change; a page of changed activities, largest finish change first;
+    engine match rate (trusted at 0.99); assumptions a reviewer would question (duration cuts above max_cut_pct,
+    open ends, hard constraints, negative lags, SS zero lag, near critical within near_critical_days, finish
+    convergence; DCMA checks before and after unless dcma=False); caveat. add_activity edits make a fragnet (time
+    impact analysis): fragnet {activities, impact, driving_path}. explain=True adds reference: the definition of
+    every output. Changes for real: the write tools, then F9 in P6."""
     if compare_to not in get_args(CompareTo):
         raise ValueError(_t("compare_to must be current or engine"))
     if not isinstance(edits, (list, tuple)) or not edits:
@@ -304,7 +320,62 @@ def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: Compa
                note=_t("In memory only: nothing was written. ") if compare_to == "engine" else
                _t("In memory only: nothing was written. Before = P6's last F9; with an engine mismatch, "
                   "compare_to='engine' isolates the edits."))
+    if explain:
+        out["reference"] = WHATIF_REFERENCE
     return out
+
+
+RISK_REFERENCE = {  # explain=True: the reference text of the risk tool (English, as the tool descriptions)
+    "draws": "each iteration draws the remaining duration of every open activity (not completed, not a milestone, LOE "
+             "or WBS summary) from a triangular range, then runs the forward pass of this server's CPM engine (the "
+             "one of p6_schedule_whatif: activity calendars, link types, lag calendar rule, constraints, data date, "
+             "progress). Activities whose duration cannot move (expected finish in use, mandatory finish) are not "
+             "drawn.",
+    "ranges": "in % of the remaining duration: default_range (default min 85, mode 100, max 135), ranges= by task_code, "
+              "activity code value (code_type + code_value) or WBS (deepest node wins), and udf_optimistic / "
+              "udf_most_likely / udf_pessimistic (number UDFs in days of the activity calendar, used for the "
+              "activities that have all three); precedence UDF, task, code, WBS, default.",
+    "correlations": "groups (task_codes, wbs, or code_type + code_value) with a coefficient 0 to 1: the draws of a "
+                    "group share one normal factor per iteration (Gaussian copula, the rank correlation of two members "
+                    "is close to the coefficient; 1 = the same percentile of each range; an activity in two groups "
+                    "keeps the first).",
+    "risks": "discrete events {id, name, probability 0 to 1, impact {add_days (a number or min / likely / max, days of "
+             "each activity's calendar, negative for an opportunity), task_codes, wbs or code_type + code_value}}: "
+             "when one fires (independently, each iteration) its days are added to the remaining duration of its "
+             "activities. use_p6_risks: list the project's P6 risks (P6 stores their probability and impact as scale "
+             "levels): one is simulated when risks= quantifies its Risk ID, on its assigned activities when the "
+             "impact has no selector.",
+    "iterations": "default 1000, clamped to 100..5000, then to at most 1,500,000 activity passes (iterations_requested "
+                  "and iterations_note say so); seed (default 1) makes the run repeatable: the same project, "
+                  "arguments and seed give the same output, whatever workers is. workers: processes sharing the "
+                  "iterations (default min(4, CPUs - 1), 1 = none); with the default, a short calibration in the "
+                  "server process decides whether workers would finish sooner (parallel says how many ran and "
+                  "why). time_limit: seconds for the whole call (default 45, 0 = no limit); when it is reached "
+                  "the run stops after a whole iteration and every figure uses the iterations done "
+                  "(iterations_done, time_limit_note); they are the first iterations of the unlimited run.",
+    "deterministic": "the engine on unchanged durations (finish, finish_activity and its name, stored_finish = P6's "
+                     "last F9).",
+    "finish": "p10, p50, p80, p90, min, max of the project finish (latest early finish, LOE and WBS summary left "
+              "out; nearest-rank percentiles).",
+    "on_time_probability": "deterministic_pct (finish at or before the deterministic one) and must_finish_pct (at or "
+                           "before the must finish by date; None without one). p80_buffer_wd: working days of the "
+                           "project calendar from the deterministic finish to p80.",
+    "milestones": "given, else the finish activity and every open constrained activity: deterministic, p10 to p90 of "
+                  "its finish, on_time_pct, constraint, constraint_date, by_constraint_pct (its constrained date, "
+                  "start or finish, at or before the constraint date), p80_buffer_wd (its calendar).",
+    "histogram": "weeks (P6 week start day) with count, pct, cum_pct.",
+    "risk_events": "ranked: fired / fired_pct, mean finish delay in working days (from the deterministic finish) when "
+                   "it fired and when not, finish_impact_wd (their difference), expected_delay_wd (impact x fired "
+                   "share) and share_pct (of the positive expected delays).",
+    "rows": "page of drivers by criticality: open activities that sat on the critical path of at least one iteration "
+            "(the walk back from the project finish along the links that set each start or finish), "
+            "criticality_index (share of iterations, 0 to 1) and criticality_pct, on_deterministic_path, "
+            "total_float_d and rem_dur_d (stored), min_d / mode_d / max_d drawn (days of its calendar) and "
+            "range_source.",
+    "engine": "match rate of the unchanged network against the last F9 and a warning below 0.99 (see "
+              "p6_cpm_validate); engine_version; distribution: what was drawn and the correlation groups; caveat: what "
+              "this estimate leaves out. A logic loop is refused, as P6 does.",
+}
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
@@ -314,47 +385,16 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
                      udf_most_likely: Optional[str] = None, udf_pessimistic: Optional[str] = None,
                      correlations: Optional[RiskCorrelations] = None, risks: Optional[RiskEvents] = None,
                      use_p6_risks: bool = False, workers: Optional[RiskWorkers] = None,
-                     time_limit: RiskTimeLimit = RISK_TIME_LIMIT, offset: Offset = 0, limit: Limit = 50) -> dict:
+                     time_limit: RiskTimeLimit = RISK_TIME_LIMIT, offset: Offset = 0, limit: Limit = 50, explain: Explain = False) -> dict:
     """Monte Carlo schedule risk in memory (the database is never written): each iteration draws the remaining
-    duration of every open activity (not completed, not a milestone, LOE or WBS summary) from a triangular
-    range, then runs the forward pass of this server's CPM engine (the one of p6_schedule_whatif: activity
-    calendars, link types, lag calendar rule, constraints, data date, progress). Ranges in % of the remaining
-    duration: default_range (default min 85, mode 100, max 135), ranges= by task_code, activity code value
-    (code_type + code_value) or WBS (deepest node wins), and udf_optimistic / udf_most_likely /
-    udf_pessimistic (number UDFs in days of the activity calendar, used for the activities that have all
-    three); precedence UDF, task, code, WBS, default. Activities whose duration cannot move (expected finish in
-    use, mandatory finish) are not drawn. correlations: groups (task_codes, wbs, or code_type + code_value)
-    with a coefficient 0 to 1: the draws of a group share one normal factor per iteration (Gaussian copula,
-    the rank correlation of two members is close to the coefficient; 1 = the same percentile of each range;
-    an activity in two groups keeps the first). risks: discrete events {id, name, probability 0 to 1, impact
-    {add_days (a number or min / likely / max, days of each activity's calendar, negative for an opportunity),
-    task_codes, wbs or code_type + code_value}}: when one fires (independently, each iteration) its days are
-    added to the remaining duration of its activities. use_p6_risks: list the project's P6 risks (P6 stores
-    their probability and impact as scale levels): one is simulated when risks= quantifies its Risk ID, on
-    its assigned activities when the impact has no selector. iterations (default 1000) are clamped to
-    100..5000, then to at most 1,500,000 activity passes (iterations_requested and iterations_note say so);
-    seed (default 1) makes the run repeatable: the same project, arguments and seed give the same output,
-    whatever workers is. workers: processes sharing the iterations (default min(4, CPUs - 1), 1 = none),
-    used for large runs only; parallel says how many ran. time_limit: seconds for the whole call (default 45,
-    0 = no limit); when it is reached the run stops after a whole iteration and every figure uses the
-    iterations done (iterations_done, time_limit_note). deterministic: the engine on unchanged durations
-    (finish, finish_activity and its name, stored_finish = P6's last F9). finish: p10, p50, p80, p90, min, max
-    of the project finish (latest early finish, LOE and WBS summary left out; nearest-rank percentiles).
-    on_time_probability: deterministic_pct (finish at or before the deterministic one) and must_finish_pct (at
-    or before the must finish by date; None without one). p80_buffer_wd: working days of the project
-    calendar from the deterministic finish to p80. milestones (given, else the finish activity and every open
-    constrained activity): deterministic, p10 to p90 of its finish, on_time_pct, constraint, constraint_date,
-    by_constraint_pct (its constrained date, start or finish, at or before the constraint date),
-    p80_buffer_wd (its calendar). histogram: weeks (P6 week start day) with count, pct, cum_pct. risk_events,
-    ranked: fired / fired_pct, mean finish delay in working days (from the deterministic finish) when it fired
-    and when not, finish_impact_wd (their difference), expected_delay_wd (impact x fired share) and share_pct
-    (of the positive expected delays). Page of drivers by criticality: rows of open activities that sat on
-    the critical path of at least one iteration (the walk back from the project finish along the links that
-    set each start or finish), criticality_index (share of iterations, 0 to 1) and criticality_pct,
-    on_deterministic_path, total_float_d and rem_dur_d (stored), min_d / mode_d / max_d drawn (days of its
-    calendar) and range_source. engine: match rate of the unchanged network against the last F9 and a warning
-    below 0.99 (see p6_cpm_validate); engine_version; distribution: what was drawn and the correlation groups;
-    caveat: what this estimate leaves out. A logic loop is refused, as P6 does."""
+    duration of every open activity from a triangular range and runs this server's CPM engine forward. Ranges in %
+    of the remaining duration: default_range (default 85 / 100 / 135), ranges, or three number UDFs in days
+    (udf_optimistic, udf_most_likely, udf_pessimistic); precedence UDF, task, code, WBS, default. correlations, and
+    risks (events whose days are added when they fire); use_p6_risks lists the project's P6 risks (simulated when
+    risks= quantifies their Risk ID). seed makes the output repeatable whatever workers. time_limit (seconds, default 45, 0 = none) stops the run after a whole iteration: every figure then uses iterations_done. Result: deterministic
+    finish, finish p10 to p90, on_time_probability, p80_buffer_wd, milestones (given, else the finish and the open
+    constrained activities), histogram, ranked risk_events, a page of drivers by criticality index, engine match
+    rate, caveat. explain=True adds reference: every definition. A logic loop is refused."""
     offset, limit = _check_page(offset, limit)
     try:
         n_req, seed = int(iterations), int(seed)
@@ -537,6 +577,8 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
         out["time_limit_note"] = _t("The time limit of {limit:g} s stopped the run after {done} of {n} iterations: "
                                     "every figure uses those {done}. Give a larger time_limit, or time_limit=0 for no "
                                     "limit, to run them all.", limit=t_limit, done=n_done, n=n_iter)
+    if explain:
+        out["reference"] = RISK_REFERENCE
     return out
 
 

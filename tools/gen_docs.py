@@ -1,5 +1,5 @@
 """Tool tables of README.md and site/llms.txt, generated from the code: the tool list and the access of each tool
-come from p6mcp.server (TOOL_HINTS) and p6mcp.policy (kind, Basic profile); the one-line summaries and the
+come from p6mcp.server (TOOL_HINTS) and p6mcp.policy (kind, Basic and Review profiles); the one-line summaries and the
 groups below are written for people (the docstrings are written for the model). tests/test_docs.py fails when a
 tool has no group or summary, or when a generated block is out of date.
 
@@ -174,6 +174,7 @@ def problems() -> list[str]:
 def counts() -> dict[str, int]:
     kinds = [policy.TOOL_KIND[t] for t in server.TOOL_HINTS]
     return {"total": len(kinds), "read": kinds.count(policy.READ), "basic": len(policy.BASIC_TOOLS),
+            "review": len(policy.REVIEW_TOOLS),
             "file": kinds.count(policy.FILE), "write": kinds.count(policy.WRITE) + kinds.count(policy.DESTRUCTIVE),
             "config": kinds.count(policy.CONFIG)}
 
@@ -182,13 +183,15 @@ def readme_block() -> str:
     c = counts()
     lines = [f"{c['total']} tools: {c['read']} read-only ({c['basic']} of them in the Basic profile), {c['file']} "
              f"that write a file, {c['write']} write tools (off by default; a dry run, then your confirmation; a "
-             f"backup first) and {c['config']} that changes the app's own settings. Generated from the code by "
-             "`tools/gen_docs.py`.", ""]
+             f"backup first) and {c['config']} that changes the app's own settings. The Review profile offers "
+             f"{c['review']} of them: the read and report tools and the Excel report exports. Generated from the code "
+             "by `tools/gen_docs.py`.", ""]
     for group, names in GROUPS:
-        lines += [f"**{group}**", "", "| Tool | What it does | Access | Basic |", "|---|---|---|---|"]
+        lines += [f"**{group}**", "", "| Tool | What it does | Access | Basic | Review |", "|---|---|---|---|---|"]
         for t in names:
             basic = "yes" if t in policy.BASIC_TOOLS else ""
-            lines.append(f"| `{t}` | {SUMMARY[t]} | {ACCESS[policy.TOOL_KIND[t]]} | {basic} |")
+            review = "yes" if t in policy.REVIEW_TOOLS else ""
+            lines.append(f"| `{t}` | {SUMMARY[t]} | {ACCESS[policy.TOOL_KIND[t]]} | {basic} | {review} |")
         lines.append("")
     return "\n".join(lines).rstrip("\n")
 

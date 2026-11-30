@@ -114,7 +114,7 @@ def test_refusals_are_all_or_nothing(p6):
     assert "already given by item 1" in err[2]
     assert "WBS 'NOPE' not found" in err[3] and "calendar 'Nope' not found" in err[4]
     assert "has no duration" in err[5] and "computes the duration" in err[6]
-    assert "original_duration_days is required" in err[7] and "at most 20 characters" in err[8]
+    assert "original_days is required" in err[7] and "at most 20 characters" in err[8]
     assert "relationship(s) refused" in err[9] and "Activity ZZZ not found" in dry["items"][9]["links"][0]["error"]
     assert err[10] == "logic loop: N9 -> A1010 -> A1020 -> A1030 -> A1040 -> A1050 -> N9"
     assert "no constraint on a WBS Summary" in err[11] and "bogus" in err[12] and "trailing spaces" in err[13]

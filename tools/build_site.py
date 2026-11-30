@@ -9,7 +9,7 @@ A page source is HTML: a JSON front matter in an HTML comment, optional head ext
 the content. Icons are written [[i:name]] (or [[i:name|class]]), the brand mark [[mark]] or [[mark-s]], the check
 mark [[tick]]. The home page also takes [[toolmap]] (the README tool tables), [[skills]] (the bundled core skills)
 and [[gallery]] (the Settings captures). Every page, head extras included, takes [[version]] (p6mcp.__version__) and
-[[n:all]], [[n:read]], [[n:basic]], [[n:file]], [[n:write]], [[n:settings]] (tool counts of the README tables), so
+[[n:all]], [[n:read]], [[n:basic]], [[n:review]], [[n:file]], [[n:write]], [[n:settings]] (tool counts of the README tables), so
 no version or count is typed by hand. The images in site/assets/img are captures of the app and of its output on
 the synthetic demo project; this script does not make them. site.css, site.js, theme.js and search.json are loaded
 with ?v=<content hash>, so a new version reaches visitors at once.
@@ -158,13 +158,13 @@ def read_tools():
             cur = {"name": m.group(1), "tools": []}
             groups.append(cur)
             continue
-        m = re.match(r"^\| `(p6_[a-z_]+)` \| (.+?) \| (.+?) \| (yes)? ?\|$", line.strip())
+        m = re.match(r"^\| `(p6_[a-z_]+)` \| (.+?) \| (.+?) \| (yes)? ?\| (yes)? ?\|$", line.strip())
         if m and cur is not None:
             acc_label = m.group(3).strip()
             acc = {"Read": "read", "Write": "write", "Delete or replace": "write", "Writes a file": "file",
                    "App settings": "settings"}[acc_label]
             cur["tools"].append({"name": m.group(1), "desc": m.group(2).strip(), "acc": acc, "acc_label": acc_label,
-                                 "basic": bool(m.group(4))})
+                                 "basic": bool(m.group(4)), "review": bool(m.group(5))})
     return groups
 
 
@@ -209,13 +209,15 @@ def read_skills():
 
 
 def tool_counts(tools):
-    """{all, read, basic, file, write, settings}: the counts of the README tool tables (generated from the code)."""
-    c = {"all": 0, "read": 0, "write": 0, "file": 0, "settings": 0, "basic": 0}
+    """{all, read, basic, review, file, write, settings}: the counts of the README tool tables (generated from the
+    code)."""
+    c = {"all": 0, "read": 0, "write": 0, "file": 0, "settings": 0, "basic": 0, "review": 0}
     for g in tools:
         for t in g["tools"]:
             c["all"] += 1
             c[t["acc"]] += 1
             c["basic"] += t["basic"]
+            c["review"] += t["review"]
     return c
 
 
@@ -226,13 +228,15 @@ def facts(s, counts):
 
 
 def toolmap_html(tools):
-    c = {"read": 0, "write": 0, "file": 0, "settings": 0, "basic": 0}
+    c = {"read": 0, "write": 0, "file": 0, "settings": 0, "basic": 0, "review": 0}
     for g in tools:
         for t in g["tools"]:
             c[t["acc"]] += 1
             c["basic"] += t["basic"]
+            c["review"] += t["review"]
     n_all = sum(len(g["tools"]) for g in tools)
     seg = [("all", "All", n_all), ("read", "Read only", c["read"]), ("basic", "Basic profile", c["basic"]),
+           ("review", "Review profile", c["review"]),
            ("write", "Write", c["write"]), ("file", "Writes a file", c["file"]), ("settings", "App settings", c["settings"])]
     out = ['<div class="toolmap" data-toolmap>', '<div class="tm-bar">',
            '<div class="seg" role="group" aria-label="Filter the tools">']
@@ -245,13 +249,15 @@ def toolmap_html(tools):
         out.append(f'<div class="tm-cat"><h3>{icon(GROUP_ICONS[g["name"]])}{html.escape(g["name"])}<span class="n">{len(g["tools"])}</span></h3><ul class="tm-tools">')
         for t in g["tools"]:
             basic = " data-basic" if t["basic"] else ""
-            hidden = ", " + t["acc_label"].lower() + (", Basic profile" if t["basic"] else "")
+            basic += " data-review" if t["review"] else ""
+            hidden = (", " + t["acc_label"].lower() + (", Basic profile" if t["basic"] else "")
+                      + (", Review profile" if t["review"] else ""))
             out.append(f'<li><button type="button" class="tm-tool" id="t-{t["name"]}" data-name="{t["name"]}" data-access="{t["acc"]}" data-acc="{t["acc_label"]}"{basic} '
                        f'data-desc="{html.escape(t["desc"])}" aria-pressed="false" style="--k:{k}">{t["name"]}<span class="visually-hidden">{hidden}</span></button></li>')
             k += 1
         out.append("</ul></div>")
     out.append("</div>")
-    out.append('<div class="tm-detail" aria-live="polite"><p class="hint">Select a tool to see what it does, what it may change and whether the Basic profile offers it.</p></div>')
+    out.append('<div class="tm-detail" aria-live="polite"><p class="hint">Select a tool to see what it does, what it may change and whether the Basic and Review profiles offer it.</p></div>')
     out.append('<ul class="tm-legend" aria-label="Legend"><li><i></i>Read only</li><li><i class="w"></i>Write (off by default)</li>'
                '<li><i class="f"></i>Writes a file</li><li><i class="s"></i>App settings</li><li><i class="b">B</i>In the Basic profile</li></ul>')
     out.append(f'<p class="tm-more">The <a href="{GH}#tools">tool tables of the README</a> list the same tools, generated from the code.</p>')

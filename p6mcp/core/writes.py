@@ -32,6 +32,7 @@ from p6mcp.core.editlog import _caller_tool, _log_ts, _log_write
 from p6mcp.core.wbs_codes import _code_tree, _code_type, _eps_nodes, _guid, _name_sep, _wbs_tree
 from p6mcp.core.read import _lag_arg, _rel_code, _udf_out, _udf_type
 from p6mcp.messages import _join, _t
+from p6mcp.deprecations import rename_item
 
 
 # ----------------------------------------------------------------- write tools
@@ -47,8 +48,8 @@ def _commit(con: sqlite3.Connection, plan: list[str], confirm: bool, projects: I
         con.rollback()
         con.close()
         return {"dry_run": True, "would_do": plan,
-                "next": _t("Call again with confirm=True to apply (the local working copy only).")
-                if _state.SETTINGS.eppm else _t("Call again with confirm=True to apply (P6 must be closed).")}
+                "next": _t("Call again with dry_run=false and the confirmation_token to apply (the local working copy only).")
+                if _state.SETTINGS.eppm else _t("Call again with dry_run=false and the confirmation_token to apply (P6 must be closed).")}
     if mismatch:
         con.rollback()
         con.close()
@@ -184,17 +185,17 @@ def _task_by_id(con, task_id: int) -> sqlite3.Row:
 
 
 def _rel_ends(con, project: str, it: Mapping) -> tuple[sqlite3.Row, sqlite3.Row]:
-    """(pred, succ) of a link item: successor in project, predecessor in predecessor_project or project."""
+    """(pred, succ) of a link item: successor in project, predecessor in other_project or project."""
     for k in ("predecessor_code", "successor_code"):
         if not isinstance(it.get(k), str) or not it[k]:
             raise ValueError(_t("{k} is required", k=k))
     succ = _task(con, project, it["successor_code"])
-    pred = _task(con, it.get("predecessor_project") or project, it["predecessor_code"])
+    pred = _task(con, it.get("other_project") or project, it["predecessor_code"])
     return pred, succ
 
 
 def _rel_add(con, project: str, it: Mapping) -> dict:
-    """Insert one link {predecessor_code, successor_code, rel_type='FS', lag_days=0, predecessor_project}."""
+    """Insert one link {predecessor_code, successor_code, rel_type='FS', lag_days=0, other_project}."""
     code = _rel_code(it.get("rel_type") or "FS", "rel_type")
     lag_days = _lag_arg(it.get("lag_days") or 0)
     pred, succ = _rel_ends(con, project, it)
@@ -219,7 +220,7 @@ def _rel_add(con, project: str, it: Mapping) -> dict:
 
 def _rel_update(con, project: str, it: Mapping) -> dict:
     """Change type and/or lag of one link {predecessor_code, successor_code, rel_type, lag_days,
-    current_type, predecessor_project}."""
+    current_type, other_project}."""
     code = _rel_code(it["rel_type"], "rel_type") if it.get("rel_type") else None
     lag_days = None if it.get("lag_days") is None else _lag_arg(it["lag_days"])
     pred, succ = _rel_ends(con, project, it)
@@ -264,9 +265,9 @@ def _rel_delete_row(con, r: sqlite3.Row, pred: sqlite3.Row, succ: sqlite3.Row) -
 
 
 def _rel_delete(con, project: str, it: Mapping) -> dict:
-    """Delete one link {predecessor_code, successor_code, type (or current_type), predecessor_project}."""
+    """Delete one link {predecessor_code, successor_code, rel_type (or current_type), other_project}."""
     pred, succ = _rel_ends(con, project, it)
-    r, err = _find_rel(con, succ, pred, it.get("type") or it.get("current_type"))
+    r, err = _find_rel(con, succ, pred, it.get("rel_type") or it.get("current_type"))
     if err:
         raise _Refused(err)
     return _rel_delete_row(con, r, pred, succ)
@@ -288,6 +289,9 @@ def _single_link(fn: Callable, project: str, it: Mapping, confirm: bool) -> dict
 _ENDS = {"predecessor_code", "successor_code"}
 LINK_KEYS = {"delete": set(LinkRef.__annotations__) | _ENDS | {"current_type"},
              "add": set(LinkNew.__annotations__) | _ENDS, "update": set(LinkEdit.__annotations__) | _ENDS}
+# 3.x item keys renamed in 4.0 (old -> new): accepted with a deprecation notice
+LINK_RENAMES = {"delete": {"type": "rel_type", "predecessor_project": "other_project"},
+                "add": {"predecessor_project": "other_project"}, "update": {"predecessor_project": "other_project"}}
 
 
 def _items_arg(items: Any) -> list:
@@ -301,6 +305,7 @@ def _items_arg(items: Any) -> list:
 def _item_keys(it: Any, kind: str) -> Mapping:
     if not isinstance(it, Mapping):
         raise ValueError(_t("an item must be an object with predecessor_code and successor_code"))
+    it = rename_item(it, LINK_RENAMES[kind], "pairs[]." if kind == "delete" else "items[].")
     bad = sorted(set(it) - LINK_KEYS[kind])
     if bad:
         raise ValueError(_t("unknown key(s) {bad}; allowed: {allowed}", bad=bad, allowed=sorted(LINK_KEYS[kind])))
@@ -366,7 +371,7 @@ def _link_batch(project: str, items: list, kind: str, confirm: bool, fn: Callabl
                     x = fn(con, project, keys)
                 except ValueError:  # the same link named twice (by id, then by pair): already gone, not an error
                     pred, succ = _rel_ends(con, project, keys)
-                    ty = keys.get("type") or keys.get("current_type")
+                    ty = keys.get("rel_type") or keys.get("current_type")
                     prior = [j for p, s, t, j in removed if p == pred["task_id"] and s == succ["task_id"]
                              and (ty is None or t == str(ty).upper())]
                     if not prior:
@@ -394,6 +399,7 @@ def _link_batch(project: str, items: list, kind: str, confirm: bool, fn: Callabl
 
 
 ACT_KEYS = set(ActEdit.__annotations__) | set(_ActEditKeys.__annotations__)
+ACT_RENAMES = {"original_duration_days": "original_days", "remaining_duration_days": "remaining_days"}  # 3.x -> 4.0
 
 
 def _act_check(it: Mapping) -> dict:
@@ -401,12 +407,13 @@ def _act_check(it: Mapping) -> dict:
     Returns {code: constraint code or None, dates: {field: (value, edge)}}; ValueError otherwise."""
     if not isinstance(it, Mapping):
         raise ValueError(_t("an item must be an object with task_code"))
+    it = rename_item(it, ACT_RENAMES, "items[].")
     bad = sorted(set(it) - ACT_KEYS)
     if bad:
         raise ValueError(_t("unknown key(s) {bad}; allowed: {allowed}", bad=bad, allowed=sorted(ACT_KEYS)))
     if not isinstance(it.get("task_code"), str) or not it["task_code"]:
         raise ValueError(_t("task_code is required"))
-    for name in ("original_duration_days", "remaining_duration_days"):
+    for name in ("original_days", "remaining_days"):
         v = it.get(name)
         if v is not None:
             f = _num(v)
@@ -435,12 +442,13 @@ def _act_update(con, project: str, it: Mapping) -> dict:
     """Change one activity (an ActEdit item) on an open write connection. Returns {plan (one line),
     _lines (plan line then notes), log, projects, task_code}; _Refused when there is nothing to change,
     ValueError for an edit P6 would refuse."""
+    it = rename_item(it, ACT_RENAMES, "items[].") if isinstance(it, Mapping) else it
     chk = _act_check(it)
     code, dates = chk["code"], chk["dates"]
     task_code = it["task_code"]
     task_name = it.get("task_name")
-    original_duration_days = None if it.get("original_duration_days") is None else _num(it["original_duration_days"])
-    remaining_duration_days = None if it.get("remaining_duration_days") is None else _num(it["remaining_duration_days"])
+    original_duration_days = None if it.get("original_days") is None else _num(it["original_days"])
+    remaining_duration_days = None if it.get("remaining_days") is None else _num(it["remaining_days"])
     constraint = it.get("constraint")
     actual_start, actual_finish = it.get("actual_start"), it.get("actual_finish")
     physical_pct = None if it.get("physical_pct") is None else _num(it["physical_pct"])
@@ -548,6 +556,8 @@ def _act_update(con, project: str, it: Mapping) -> dict:
 
 NEW_ACT_KEYS = set(NewActivity.__required_keys__) | set(NewActivity.__optional_keys__)
 NEW_LINK_KEYS = set(NewLink.__required_keys__) | set(NewLink.__optional_keys__)
+NEW_ACT_RENAMES = {"original_duration_days": "original_days"}  # 3.x -> 4.0, with a deprecation notice
+NEW_LINK_RENAMES = {"type": "rel_type", "project": "other_project"}
 TASK_NAME_MAX = 120  # TASK.task_name is TEXT(120), as P6's Activity Name field
 TASK_CODE_MAX = 40  # TASK.task_code is TEXT(40): the limit when PREFER has no task_code_len
 NEW_LINKS_CAP = ACT_LINKS_CAP  # predecessors, and successors, per new activity
@@ -581,24 +591,26 @@ def _new_link_check(v: Any, field: str) -> list[dict]:
     if v is None:
         return []
     if not isinstance(v, (list, tuple)):
-        raise ValueError(_t("{field}: a list of {{task_code, type, lag_days, project}}", field=field))
+        raise ValueError(_t("{field}: a list of {{task_code, rel_type, lag_days, other_project}}", field=field))
     if len(v) > NEW_LINKS_CAP:
         raise ValueError(_t("{field}: at most {n} per activity", field=field, n=NEW_LINKS_CAP))
     out = []
     for k, x in enumerate(v):
         if not isinstance(x, Mapping):
             raise ValueError(_t("{field}[{k}]: an object with task_code", field=field, k=k))
+        x = rename_item(x, NEW_LINK_RENAMES, f"items[].{field}[].")
         bad = sorted(set(x) - NEW_LINK_KEYS)
         if bad:
             raise ValueError(_t("{field}[{k}]: unknown key(s) {bad}; allowed: {allowed}",
                                 field=field, k=k, bad=bad, allowed=sorted(NEW_LINK_KEYS)))
         _code_ok(x.get("task_code"), f"{field}[{k}].task_code")
-        code = _rel_code(x.get("type") or "FS", f"{field}[{k}].type")
+        code = _rel_code(x.get("rel_type") or "FS", f"{field}[{k}].rel_type")
         lag = _lag_arg(x.get("lag_days") or 0)
-        if x.get("project") is not None and (not isinstance(x["project"], str) or not x["project"]):
-            raise ValueError(_t("{field}[{k}].project: a Project ID", field=field, k=k))
+        other = x.get("other_project")
+        if other is not None and (not isinstance(other, str) or not other):
+            raise ValueError(_t("{field}[{k}].other_project: a Project ID", field=field, k=k))
         out.append({"task_code": x["task_code"], "type": REL_TYPES_REV[code], "lag_days": lag,
-                    "project": x.get("project") or None})
+                    "project": other or None})
     return out
 
 
@@ -607,6 +619,7 @@ def _new_act_check(it: Any) -> dict:
     (TT_ code), duration (days or None), cstr (code or None), cstr_date, wbs, calendar, predecessors, successors."""
     if not isinstance(it, Mapping):
         raise ValueError(_t("an item must be an object with task_code and task_name"))
+    it = rename_item(it, NEW_ACT_RENAMES, "items[].")
     bad = sorted(set(it) - NEW_ACT_KEYS)
     if bad:
         raise ValueError(_t("unknown key(s) {bad}; allowed: {allowed}", bad=bad, allowed=sorted(NEW_ACT_KEYS)))
@@ -621,18 +634,18 @@ def _new_act_check(it: Any) -> dict:
     ttype = ACT_TYPES.get(raw) or (raw if raw in TYPE_NAMES else None)
     if ttype is None:
         raise ValueError(_t("{code}: type must be one of {allowed}", code=code, allowed=list(ACT_TYPES)))
-    dur = it.get("original_duration_days")
+    dur = it.get("original_days")
     if dur is not None:
         f = _num(dur)
         if isinstance(dur, bool) or f is None or f < 0:
-            raise ValueError(_t("{code}: original_duration_days must be 0 or more", code=code))
+            raise ValueError(_t("{code}: original_days must be 0 or more", code=code))
         dur = f
     if ttype in NO_DURATION_TYPES and dur:
-        raise ValueError(_t("{code}: a {type} has no duration (leave original_duration_days out or 0)",
+        raise ValueError(_t("{code}: a {type} has no duration (leave original_days out or 0)",
                             code=code, type=TYPE_NAMES[ttype].lower()))
     if ttype in COMPUTED_DURATION_TYPES and dur:
         raise ValueError(_t("{code}: P6 computes the duration of a {type} activity from its relationships when it "
-                            "schedules (F9): leave original_duration_days out", code=code, type=TYPE_NAMES[ttype]))
+                            "schedules (F9): leave original_days out", code=code, type=TYPE_NAMES[ttype]))
     cname = it.get("constraint")
     if cname is not None and cname not in CSTR_TYPES:
         raise ValueError(_t("{code}: constraint must be one of {allowed}", code=code, allowed=list(CSTR_TYPES)))
@@ -752,7 +765,7 @@ def _act_add(con, ctx: _NewActCtx, i: int, chk: dict) -> dict:
         dflt = con.execute("SELECT def_target_drtn_hr_cnt FROM PREFER").fetchone() \
             if "def_target_drtn_hr_cnt" in _cols(con, "PREFER") else None
         if not dflt or dflt[0] is None:
-            raise ValueError(_t("{code}: original_duration_days is required (no default duration in the admin "
+            raise ValueError(_t("{code}: original_days is required (no default duration in the admin "
                                 "preferences)", code=code))
         days = float(dflt[0]) / hpd
         notes.append(_t("duration {days:g} d: default of the admin preferences ({hours:g} h)", days=days,
@@ -834,7 +847,7 @@ def _act_add_links(con, project: str, made: Mapping[int, dict]) -> tuple[dict[in
                     continue
                 seen[key] = (i, s["lag_days"])
                 it = {"predecessor_code": pred[1], "successor_code": succ[1], "rel_type": s["type"],
-                      "lag_days": s["lag_days"], "predecessor_project": pred[0] if pred[0] != succ[0] else None}
+                      "lag_days": s["lag_days"], "other_project": pred[0] if pred[0] != succ[0] else None}
                 con.execute("SAVEPOINT p6_new_link")
                 try:
                     x = _rel_add(con, succ[0], it)
@@ -1655,7 +1668,7 @@ def _batch_commit(con, b: dict, confirm: bool, head: str, backup: Optional[str],
     if not confirm:
         res.update(would_refuse=bool(reasons), refuse_reasons=reasons)
         if reasons:
-            res["next"] = _t("confirm=True would be refused: {reasons}", reasons=_join(" ", reasons))
+            res["next"] = _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))
     return res
 
 
