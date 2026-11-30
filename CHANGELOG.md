@@ -49,7 +49,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 - Activity steps and expenses: `p6_get_activity` now lists `steps` (TASKPROC: step, weight, % complete, completed,
   description as plain text) and `expenses` (PROJCOST: expense, category, cost account, budgeted, actual,
   remaining and at completion cost, budgeted units and actual and remaining units at the price per unit, accrual,
-  vendor, PO number, description), first 50 of each as its other lists. `p6_list_expenses` (read) lists a
+  vendor, PO number, description), first 50 of each as its other lists; each key only when the activity has some, so
+  the output of an activity without steps or expenses is unchanged. `p6_list_expenses` (read) lists a
   project's expenses with paging, `task_code=` and `category=` filters, totals and costs by category.
 - Demo fixture (`tests/fixtures/make_demo.py`, read by the skill shop's golden tests): a resource calendar whose
   2027 holidays are missing and whose hours per day are stale (p6_calendar_check reports 8 findings), max units

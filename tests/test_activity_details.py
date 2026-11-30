@@ -34,9 +34,9 @@ def test_get_activity_steps_and_expenses(p6):
          "description": None, "description_truncated": False},
         {"proc_id": 3, "seq": 30, "step": "Approval", "weight": 1.0, "pct_complete": 0.0, "completed": False,
          "description": None, "description_truncated": False}]
-    assert a["expenses"] == []
+    assert "expenses" not in a  # only when the activity has some
     e = p6.call("p6_get_activity", project="DEMO-A", task_code="A1020")
-    assert e["steps"] == [] and e["expenses"] == [{
+    assert "steps" not in e and e["expenses"] == [{
         "cost_item_id": 1, "expense": "Switchgear", "category": "Materials", "cost_account": None,
         "budgeted_cost": 10000.0, "actual_cost": 0.0, "remaining_cost": 10000.0, "at_completion_cost": 10000.0,
         "budgeted_units": 4.0, "actual_units": 0.0, "remaining_units": 4.0, "unit": "ea", "price_per_unit": 2500.0,
@@ -92,7 +92,7 @@ def test_without_step_and_expense_tables(p6):
     p6.s._schema_cache.clear()
     p6.set(trusted_schemas=[fingerprint(p6.db)])
     a = p6.call("p6_get_activity", project="DEMO-A", task_code="A1010")
-    assert a["steps"] == [] and a["expenses"] == []
+    assert "steps" not in a and "expenses" not in a
     with pytest.raises(ValueError, match="no expenses table"):
         p6.s.p6_list_expenses(project="DEMO-A")
 

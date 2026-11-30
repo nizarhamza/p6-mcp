@@ -347,6 +347,9 @@ def _act_details(con, task_id: int) -> tuple[dict, list[str]]:
         out[key] = [fn(r) for r in rows[:ACT_LINKS_CAP]]
         if len(rows) > ACT_LINKS_CAP:
             cut.append(key)
+    for key in ("steps", "expenses"):  # 3.8.0 keys: only when the activity has some (3.7.0 outputs unchanged)
+        if not out[key]:
+            del out[key]
     return out, cut
 
 
