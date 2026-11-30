@@ -142,7 +142,7 @@ Then open Copilot Chat in **Agent** mode and pick the tools from the tools menu.
 
 ### ChatGPT
 
-- **ChatGPT in the browser** (3.2, beta, tested with the Free plan): turn on
+- **ChatGPT in the browser** (since 3.2, tested with the Free plan): turn on
   [remote access](#remote-access-claudeai-and-chatgpt-in-the-browser) and add its connector address as a custom
   MCP server. The same address works in claude.ai.
 
@@ -491,7 +491,7 @@ hosted by the notification area app, for clients that need HTTP or to share one 
 
 ## Remote access (claude.ai and ChatGPT in the browser)
 
-**Beta since 3.2.** Remote access lets claude.ai and ChatGPT, in the browser or on a phone, use MCP for Primavera P6
+**Since 3.2.** Remote access lets claude.ai and ChatGPT, in the browser or on a phone, use MCP for Primavera P6
 on your PC. Off by default; turn it on under **Remote access** in the Settings window.
 
 How it works: the AI app calls an HTTPS address in **your own Cloudflare account** (free plan, no domain needed:

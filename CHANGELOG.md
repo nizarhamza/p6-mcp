@@ -5,6 +5,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-11-30
+
 ### Added
 
 - Tool messages in French: errors and refusals (policy, writes off, EPPM, XER-only, SQL Server / Oracle, remote),
@@ -49,6 +51,7 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Changed
 
+- Remote access (claude.ai and ChatGPT in the browser) is no longer labelled beta (README, site).
 - Updates: a downloaded update that waits for the MCP clients to stop using the server now also installs at the
   next Windows restart or sign-in, whichever comes first, so it no longer waits forever while a client stays
   open. At that sign-in, the servers clients started before the install are closed (nobody works with them yet).
@@ -914,6 +917,7 @@ First public release.
 - Per-user Windows installer, portable zip and MCP bundle (.mcpb) for Claude Desktop; GitHub Actions
   for tests and releases, with optional code signing.
 
+[3.7.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.7.0
 [3.6.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.6.0
 [3.5.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.5.0
 [3.4.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.4.0
