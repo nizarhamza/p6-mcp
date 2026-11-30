@@ -391,18 +391,19 @@ def test_writes_are_refused_and_nothing_is_written(env):
     p6.call("p6_pmdb_refresh")
     st = config.load()
     assert st.pmdb == "plant" and st.allow_writes is False  # forced off: write tools are not even listed
-    assert not policy.listed("p6_update_activity", st.tool_profile, st.allow_writes)
+    assert not policy.listed("p6_update_activities", st.tool_profile, st.allow_writes)
     copy_hash, src_hash = sha(pmdb.store_path("plant")), sha(env["src"])
     code = rows(pmdb.store_path("plant"), "SELECT task_code FROM TASK WHERE task_type = 'TT_Task' LIMIT 1")[0][0]
-    for tool, kw in (("p6_update_activity", {"project": CUR, "task_code": code, "task_name": "x"}),
-                     ("p6_add_relationship", {"project": CUR, "predecessor_code": code, "successor_code": code}),
+    for tool, kw in (("p6_update_activities", {"project": CUR, "items": [{"task_code": code, "task_name": "x"}]}),
+                     ("p6_add_relationships",
+                      {"project": CUR, "items": [{"predecessor_code": code, "successor_code": code}]}),
                      ("p6_delete_activity", {"project": CUR, "task_code": code}),
                      ("p6_import_xer", {"path": "x.xer"}), ("p6_backup_database", {}),
                      ("p6_set_schedule_options", {"project": CUR, "options": {"sched_retained_logic": "Y"}})):
         with pytest.raises(ValueError, match="database server is never written"):
             p6.call(tool, **kw)
     with pytest.raises(RuntimeError, match="never written"):
-        p6.s.p6_update_activity(CUR, code, task_name="x", confirm=True)
+        p6.s.p6_update_activities(CUR, [{"task_code": code, "task_name": "x"}], confirm=True)
     with pytest.raises(RuntimeError, match="never written"):
         p6.s.p6_backup_database()
     p6.call("p6_health_check", project=CUR, save_snapshot=False)

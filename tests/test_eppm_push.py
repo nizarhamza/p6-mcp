@@ -226,12 +226,13 @@ def test_push_sends_the_changes_in_order_and_records_them(push_env):
     links = rows(wc, "SELECT task_pred_id, pred_task_id, task_id FROM TASKPRED ORDER BY task_pred_id")
     code_of = {v: k for k, v in ids.items()}
     upd_link, del_link = links[0], links[1]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=a, remaining_duration_days=9)
-    p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code=a, successor_code=c, rel_type="SS")
-    p6.apply("p6_update_relationship", project="DEMO-A", predecessor_code=code_of[upd_link[1]],
-             successor_code=code_of[upd_link[2]], lag_days=2)
-    p6.apply("p6_delete_relationship", project="DEMO-A", predecessor_code=code_of[del_link[1]],
-             successor_code=code_of[del_link[2]])
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "remaining_days": 9}])
+    p6.apply("p6_add_relationships", project="DEMO-A",
+             items=[{"predecessor_code": a, "successor_code": c, "rel_type": "SS"}])
+    p6.apply("p6_update_relationships", project="DEMO-A",
+             items=[{"predecessor_code": code_of[upd_link[1]], "successor_code": code_of[upd_link[2]], "lag_days": 2}])
+    p6.apply("p6_delete_relationships", project="DEMO-A",
+             pairs=[{"predecessor_code": code_of[del_link[1]], "successor_code": code_of[del_link[2]]}])
     assert p6.call("p6_eppm_status", check_server=False)["pending"]["count"] == 4
     dry, res = push(p6)
     assert dry["calls"] == 4 and not dry.get("would_refuse") and dry["confirmation_text_required"] == "PUSH TO srv"
@@ -268,8 +269,9 @@ def test_status_counts_own_pushes_apart_from_server_changes(push_env):
     assert st["activities"] == {"DEMO-A": 0} and st["pushed_by_you"] == {"DEMO-A": 0}
     assert st["since"] == p6.call("p6_eppm_status", check_server=False)["pulled_at"]  # this PC's clock
     assert st["since_server_clock"] == "2026-01-06 10:00:00"
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=a, remaining_duration_days=9)
-    p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code=a, successor_code=c, rel_type="SS")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "remaining_days": 9}])
+    p6.apply("p6_add_relationships", project="DEMO-A",
+             items=[{"predecessor_code": a, "successor_code": c, "rel_type": "SS"}])
     _dry, res = push(p6)
     assert res["applied"]
     # the push changed activity a on the server: that is the user's own change, not someone else's
@@ -299,7 +301,7 @@ def test_conflicts_refuse_the_push(push_env):
     p6, H = push_env
     wc = store.store_path("srv")
     code, tid = rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2 ORDER BY task_id")[1]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=code, task_name="Local name")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": code, "task_name": "Local name"}])
     H.live["activity"][str(tid)]["Name"] = "Changed by someone else"  # a change on the server since the pull
     dry = p6.call("p6_eppm_push")
     assert dry["would_refuse"] and "conflict" in dry["refuse_reasons"][0] and "confirmation_token" not in dry
@@ -315,10 +317,10 @@ def test_first_failure_stops_and_a_new_push_resumes(push_env):
     (a, ta), (b, tb) = rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2 ORDER BY task_id")[:2]
     links = rows(wc, "SELECT pred_task_id, task_id FROM TASKPRED ORDER BY task_pred_id")
     code_of = dict(rows(wc, "SELECT task_id, task_code FROM TASK"))
-    p6.apply("p6_delete_relationship", project="DEMO-A", predecessor_code=code_of[links[0][0]],
-             successor_code=code_of[links[0][1]])
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=a, task_name="First")
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=b, task_name="Second")
+    p6.apply("p6_delete_relationships", project="DEMO-A",
+             pairs=[{"predecessor_code": code_of[links[0][0]], "successor_code": code_of[links[0][1]]}])
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "task_name": "First"}])
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": b, "task_name": "Second"}])
     H.fail_on.add(("PUT", "activity"))
     _dry, res = push(p6)
     assert res["applied"] is False and res["sent"] == ["relationship " + code_of[links[0][0]] + " -> "
@@ -352,7 +354,7 @@ def test_schedule_on_the_server_then_pull(push_env, monkeypatch):
     assert H.jobs[-1] == {"ProjectObjectId": [2], "NewDataDate": "2026-02-02T08:00:00"}
     # local changes pending: scheduling then pulling would drop them, so it is refused
     code = rows(store.store_path("srv"), "SELECT task_code FROM TASK WHERE proj_id = 2 ORDER BY task_id")[0][0]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=code, task_name="Not pushed")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": code, "task_name": "Not pushed"}])
     dry = p6.call("p6_eppm_schedule")
     assert dry["would_refuse"] and "pending" in dry["refuse_reasons"][0] and "confirmation_token" not in dry
     # a job that fails is reported with its log, and nothing is pulled
@@ -365,7 +367,7 @@ def test_schedule_on_the_server_then_pull(push_env, monkeypatch):
 def test_push_needs_the_confirmation_text_and_writes_allowed(push_env):
     p6, _H = push_env
     code = rows(store.store_path("srv"), "SELECT task_code FROM TASK WHERE proj_id = 2 ORDER BY task_id")[0][0]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=code, task_name="X")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": code, "task_name": "X"}])
     dry = p6.call("p6_eppm_push")
     with pytest.raises(ValueError, match="PUSH TO srv"):
         p6.call("p6_eppm_push", dry_run=False, confirmation_token=dry["confirmation_token"], confirmation_text="yes")
@@ -384,14 +386,15 @@ def test_discard_drops_chosen_changes_and_keeps_the_others(push_env):
     code_of = {v: k for k, v in ids.items()}
     upd_link, del_link = links[0], links[1]
     rem = dict(rows(wc, "SELECT task_code, remain_drtn_hr_cnt FROM TASK WHERE proj_id = 2"))
-    # the batch tool's edits are pending changes like the single tool's
-    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "remaining_duration_days": 9},
+    # batch edits are pending changes
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "remaining_days": 9},
                                                               {"task_code": b, "task_name": "Renamed"}])
-    p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code=a, successor_code=c, rel_type="SS")
-    p6.apply("p6_update_relationship", project="DEMO-A", predecessor_code=code_of[upd_link[1]],
-             successor_code=code_of[upd_link[2]], lag_days=2)
-    p6.apply("p6_delete_relationship", project="DEMO-A", predecessor_code=code_of[del_link[1]],
-             successor_code=code_of[del_link[2]])
+    p6.apply("p6_add_relationships", project="DEMO-A",
+             items=[{"predecessor_code": a, "successor_code": c, "rel_type": "SS"}])
+    p6.apply("p6_update_relationships", project="DEMO-A",
+             items=[{"predecessor_code": code_of[upd_link[1]], "successor_code": code_of[upd_link[2]], "lag_days": 2}])
+    p6.apply("p6_delete_relationships", project="DEMO-A",
+             pairs=[{"predecessor_code": code_of[del_link[1]], "successor_code": code_of[del_link[2]]}])
     pend = p6.call("p6_eppm_status", check_server=False)["pending"]
     by = {(x["table"], x["action"], x.get("labels", {}).get("task_code")): x["id"] for x in pend["changes"]}
     assert pend["count"] == 5 and all("rollups" not in x for x in pend["changes"])
@@ -432,8 +435,8 @@ def test_a_conflict_is_cleared_by_discarding_that_change(push_env):
     ids = dict(rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2"))
     codes = [r[0] for r in rows(wc, "SELECT task_code FROM TASK WHERE proj_id = 2 ORDER BY task_id")]
     a, b = codes[0], codes[1]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=a, remaining_duration_days=9)
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=b, task_name="Mine")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "remaining_days": 9}])
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": b, "task_name": "Mine"}])
     H.live["activity"][str(ids[a])]["RemainingDuration"] = "99.0"  # someone else, in P6 EPPM
     dry = p6.call("p6_eppm_push")
     assert dry["would_refuse"] and dry["conflicts"] == [
@@ -449,7 +452,7 @@ def test_push_then_schedule_under_one_confirmation(push_env, monkeypatch):
     p6, H = push_env
     wc = store.store_path("srv")
     code, tid = rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2 ORDER BY task_id")[0]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=code, remaining_duration_days=9)
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": code, "remaining_days": 9}])
     with pytest.raises(ValueError, match="schedule=True"):
         p6.call("p6_eppm_push", new_data_date="2026-02-02 08:00")
     dry = p6.call("p6_eppm_push", schedule=True, new_data_date="2026-02-02 08:00")
@@ -491,13 +494,13 @@ def test_a_push_that_fails_or_conflicts_schedules_nothing(push_env, monkeypatch)
     p6, H = push_env
     wc = store.store_path("srv")
     (a, ta), (b, _tb) = rows(wc, "SELECT task_code, task_id FROM TASK WHERE proj_id = 2 ORDER BY task_id")[:2]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=a, task_name="First")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": a, "task_name": "First"}])
     # a conflict: the dry run refuses, no token, nothing sent or scheduled
     H.live["activity"][str(ta)]["Name"] = "Changed by someone else"
     dry = p6.call("p6_eppm_push", schedule=True)
     assert dry["would_refuse"] and "conflict" in dry["refuse_reasons"][0] and "confirmation_token" not in dry
     p6.apply("p6_eppm_discard", changes=["all"])
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=b, task_name="Second")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": b, "task_name": "Second"}])
     # a failed call: the push stops, the schedule is skipped and said so
     H.fail_on.add(("PUT", "activity"))
     dry = p6.call("p6_eppm_push", schedule=True, pull_after=False)
@@ -524,7 +527,7 @@ def test_a_push_that_fails_or_conflicts_schedules_nothing(push_env, monkeypatch)
 def test_push_without_schedule_keeps_its_confirmation_text(push_env):
     p6, H = push_env
     code = rows(store.store_path("srv"), "SELECT task_code FROM TASK WHERE proj_id = 2 ORDER BY task_id")[0][0]
-    p6.apply("p6_update_activity", project="DEMO-A", task_code=code, task_name="X")
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": code, "task_name": "X"}])
     dry = p6.call("p6_eppm_push")
     assert dry["confirmation_text_required"] == "PUSH TO srv" and "schedule" not in dry
     assert not [x for x in dry["would_do"] if "schedule" in x.lower()]

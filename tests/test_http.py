@@ -102,14 +102,14 @@ def test_two_step_write_over_http(live):
             async with ClientSession(streams[0], streams[1]) as s:
                 await s.initialize()
                 names = {t.name for t in (await s.list_tools()).tools}
-                args = {"project": "DEMO-A", "task_code": "A1020", "remaining_duration_days": 12}
-                dry = await s.call_tool("p6_update_activity", args)
+                args = {"project": "DEMO-A", "items": [{"task_code": "A1020", "remaining_days": 12}]}
+                dry = await s.call_tool("p6_update_activities", args)
                 body = _body(dry)
-                done = await s.call_tool("p6_update_activity", dict(args, dry_run=False,
+                done = await s.call_tool("p6_update_activities", dict(args, dry_run=False,
                                                                    confirmation_token=body["confirmation_token"]))
                 return names, body, _body(done)
     names, dry, done = asyncio.run(go())
-    assert "p6_update_activity" in names and dry["dry_run"] and done["applied"] is True
+    assert "p6_update_activities" in names and dry["dry_run"] and done["applied"] is True
     assert live["p6"].sql("SELECT remain_drtn_hr_cnt FROM TASK WHERE task_code = 'A1020'")[0][0] == 96
 
 

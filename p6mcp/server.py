@@ -82,11 +82,12 @@ from p6mcp.registry import (  # noqa: F401  (re-exported)
     DateTimeStr, DcmaCheck, Depth, DESTRUCTIVE_DOC, Detail, DetailArg, Direction, DryRun, DurationBasis, _eppm_refusal,
     _eppm_skill_ok, EpsOrder, Explain, FloatEdges, FragnetType, _gated, GroupBy, HcCheck, HINT_KEYS, ImportMode,
     INSTRUCTIONS,
-    IntegrityFlag, _json_text, LaGrid, LegacyConfirm, Level, LevelPriority, Limit, LinkEdit, LinkEdits, _LinkEnds,
+    IntegrityFlag, _json_text, LaGrid, Level, LevelPriority, Limit, LinkEdit, LinkEdits, _LinkEnds,
     LinkIds, LinkNew, LinkNews, LinkRef, LinkRefs, LISTED, Measure, MsCodes, MsOrder, NewEps, _NewEpsKeys, NonNegDays,
     NonNegQty, Offset, PathNo, Pct, Period, _plan_gate, _preview, ProjectId, ProjectIds, ProjectList, ProjOrder,
     RedundantCategory, _register_prompts, REGISTERED, RelType, Removable, RiskIterations, RiskPcts, RiskRange,
-    RiskRanges, SampleSize, SchedValues, _sdk_tool_kw, SERVER_VERSION, _slim_schema, Status, ThresholdCheck, Thresholds,
+    RiskRanges, SampleSize, SchedValues, _sdk_tool_kw, SERVER_VERSION, _slim_schema, refuse_removed, Status,
+    ThresholdCheck, Thresholds,
     TOKENS, _tool, TOOL_HINTS, TrendMs, TrendProjects, UdfEdit, _UdfEditKeys, UdfEdits, UdfFilter, _UdfFilterKeys,
     UdfFilters, UdfNames, UdfOp, UdfValue, _version_kw, WhatIfEdit, WhatIfEdits, WhatIfOp, WindowDays, WindowWeeks,
     _wire, WRITE_DOC, XerTable, Year,
@@ -168,7 +169,7 @@ from p6mcp.core.writes import (  # noqa: F401  (re-exported)
     DEL_SKIP, DEL_UDF, _del_where, _delete_rows, _delete_targets, _empty_eps, _ENDS, _eps_ancestors, _find_rel,
     FIXED_DRTN_TYPES, _item_keys, _items_arg, _link_batch, LINK_KEYS, MAX_BATCH, _open_for_write, ORPHAN_REFS, _orphans,
     _owned_where, _Refused, _rel_add, _rel_delete, _rel_delete_row, _rel_ends, _rel_log, REL_LOG_COLS, _rel_update,
-    _release, _side_effects, _single_link, _sum_plan, SUM_TABLES, _summaries_stale, SUMMARIZE_ADVICE, _task_by_id,
+    _release, _side_effects, _sum_plan, SUM_TABLES, _summaries_stale, SUMMARIZE_ADVICE, _task_by_id,
     _temp_id_sets, UDF_KEYS, _udf_next, _udf_set, _udf_shown, _udf_store, _write_session,
     _act_add, _act_add_batch, _act_add_links, _code_ok, COMPUTED_DURATION_TYPES, _new_act_check, NEW_ACT_KEYS,
     NEW_DATES_NOTE, NEW_LINK_KEYS, _new_link_check, NEW_LINKS_CAP, _new_loops, NEW_TASK_DEFAULTS, NEW_TASK_FIXED,
@@ -213,9 +214,8 @@ from p6mcp.tools.database import (  # noqa: F401  (re-exported)
     p6_use_database,
 )
 from p6mcp.tools.writes import (  # noqa: F401  (re-exported)
-    p6_add_relationship, p6_add_relationships, p6_delete_activity, p6_delete_relationship, p6_delete_relationships,
-    p6_update_activities, p6_update_activity, p6_update_assignment, p6_update_assignments, p6_update_relationship,
-    p6_update_relationships, p6_update_udf, p6_update_udfs,
+    p6_add_relationships, p6_delete_activity, p6_delete_relationships, p6_update_activities, p6_update_assignments,
+    p6_update_relationships, p6_update_udfs,
     p6_add_activities,
 )
 from p6mcp.tools.writes import p6_move_activities, p6_update_activity_codes  # noqa: F401  (re-exported)

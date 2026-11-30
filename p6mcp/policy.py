@@ -45,15 +45,12 @@ TOOL_KIND: dict[str, str] = {
     "p6_export_xer": FILE, "p6_export_dashboard": FILE, "p6_export_lookahead": FILE, "p6_eppm_pull": FILE,
     "p6_pmdb_refresh": FILE,  # the local copy of a P6 Professional SQL Server / Oracle database (read with SELECT only)
     # write
-    "p6_update_activity": WRITE, "p6_update_activities": WRITE, "p6_add_activities": WRITE,
-    "p6_update_assignment": WRITE,
-    "p6_update_assignments": WRITE,
-    "p6_update_udf": WRITE, "p6_update_udfs": WRITE,
+    "p6_update_activities": WRITE, "p6_add_activities": WRITE, "p6_update_assignments": WRITE,
+    "p6_update_udfs": WRITE,
     "p6_update_activity_codes": WRITE, "p6_move_activities": WRITE,
     "p6_import_progress": WRITE,  # a progress update read from a CSV or Excel file (the p6_update_activities path)
-    "p6_add_relationship": WRITE, "p6_add_relationships": WRITE,
-    "p6_update_relationship": WRITE, "p6_update_relationships": WRITE, "p6_delete_relationship": WRITE,
-    "p6_delete_relationships": WRITE, "p6_create_eps": WRITE, "p6_import_xer": WRITE,
+    "p6_add_relationships": WRITE, "p6_update_relationships": WRITE, "p6_delete_relationships": WRITE,
+    "p6_create_eps": WRITE, "p6_import_xer": WRITE,
     "p6_set_schedule_options": WRITE, "p6_backup_database": WRITE,
     "p6_eppm_schedule": WRITE,  # schedules on the P6 EPPM server (two-step flow), then pulls
     "p6_eppm_discard": WRITE,  # drops pending changes of the local working copy (the server is not touched)

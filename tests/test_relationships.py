@@ -15,23 +15,25 @@ def links(p6) -> dict[int, tuple]:
 
 
 def test_update_then_delete_one_link(p6):
-    kw = dict(project="DEMO-A", predecessor_code="A1060", successor_code="A1030")
+    link = {"predecessor_code": "A1060", "successor_code": "A1030"}
     before = p6.hash()
-    dry = p6.call("p6_update_relationship", **kw, rel_type="SS", lag_days=1.5)
+    dry = p6.call("p6_update_relationships", project="DEMO-A", items=[{**link, "rel_type": "SS", "lag_days": 1.5}])
     assert dry["dry_run"] and "type FS -> SS" in str(dry["would_do"]) and p6.hash() == before
-    assert p6.apply("p6_update_relationship", **kw, rel_type="SS", lag_days=1.5)["applied"] is True
+    assert p6.apply("p6_update_relationships", project="DEMO-A",
+                    items=[{**link, "rel_type": "SS", "lag_days": 1.5}])["applied"] is True
     assert links(p6)[207] == (TID["A1060"], TID["A1030"], "PR_SS", 12.0)
 
-    res = p6.call("p6_update_relationship", **kw, rel_type="SS")  # already SS, no lag given
-    assert res["applied"] is False and "Nothing to change" in res["error"] and "confirmation_token" not in res
+    res = p6.call("p6_update_relationships", project="DEMO-A",
+                  items=[{**link, "rel_type": "SS"}])  # already SS, no lag given
+    assert res["would_refuse"] and "Nothing to change" in res["items"][0]["error"] and "confirmation_token" not in res
 
     updated = p6.hash()
-    dry = p6.call("p6_delete_relationship", **kw)
+    dry = p6.call("p6_delete_relationships", project="DEMO-A", pairs=[link])
     assert dry["dry_run"] and "Delete SS A1060 -> A1030" in str(dry["would_do"]) and p6.hash() == updated
-    assert p6.apply("p6_delete_relationship", **kw)["applied"] is True
+    assert p6.apply("p6_delete_relationships", project="DEMO-A", pairs=[link])["applied"] is True
     assert 207 not in links(p6) and len(links(p6)) == 6
-    res = p6.call("p6_delete_relationship", **kw)
-    assert res["applied"] is False and res["error"]
+    res = p6.call("p6_delete_relationships", project="DEMO-A", pairs=[link])
+    assert res["would_refuse"] and res["items"][0]["error"] and "confirmation_token" not in res
 
 
 def test_add_relationships_all_or_nothing(p6):
@@ -56,7 +58,8 @@ def test_add_relationships_all_or_nothing(p6):
 
 
 def test_update_relationships(p6):
-    p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code="A1010", successor_code="A1020", rel_type="SS")
+    p6.apply("p6_add_relationships", project="DEMO-A",
+             items=[{"predecessor_code": "A1010", "successor_code": "A1020", "rel_type": "SS"}])
     refused = p6.call("p6_update_relationships", project="DEMO-A", items=[
         {"predecessor_code": "A1000", "successor_code": "A1010", "lag_days": 1},
         {"predecessor_code": "A1010", "successor_code": "A1020", "current_type": "FS", "rel_type": "SS"}])

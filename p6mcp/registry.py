@@ -135,7 +135,7 @@ DryRun = Annotated[bool, Field(description="true (default): plan and confirmatio
                                            "user's explicit yes.")]
 ConfirmToken = Annotated[str, Field(description="The dry run's confirmation_token.")]
 ConfirmText = Annotated[str, Field(description="The exact confirmation_text_required given by the dry run.")]
-LegacyConfirm = Annotated[bool, Field(description="Deprecated alias of dry_run=false (still needs the token).")]
+RemovedConfirm = Annotated[bool, Field(description="Removed in 4.0 (refused): use dry_run=false.")]
 UdfOp = Literal["eq", "ne", "lt", "le", "gt", "ge", "contains", "empty", "not_empty"]
 UdfValue = Annotated[Union[str, float], Field(description="Text, number, 'YYYY-MM-DD[ HH:MM]' date, indicator "
                                                           "(UDF_G0 to UDF_G4) or code short name, per the UDF type.")]
@@ -176,7 +176,27 @@ INSTRUCTIONS = _instructions.build(_state.STARTUP.raw)
 
 SERVER_VERSION = _pkg_version  # reported to clients as serverInfo.version where the SDK supports it
 _version_kw = {"version": SERVER_VERSION} if "version" in inspect.signature(FastMCP.__init__).parameters else {}
+
+
+def refuse_removed(server) -> None:
+    """A tool 4.0 removed (deprecations.REMOVED_TOOLS) answers a client that still calls it with a refusal naming its
+    replacement, in the user's language, instead of the SDK's bare 'Unknown tool' (for one release). The removed
+    names are never listed."""
+    manager = getattr(server, "_tool_manager", None)
+    if manager is None or not hasattr(manager, "call_tool") or ToolError is None:
+        return
+    call_tool = manager.call_tool
+
+    async def call(name, *a, **k):
+        why = _dep.removed_tool(name) if manager.get_tool(name) is None else None
+        if why is not None:
+            raise ToolError(str(_messages.render(why, _messages.language())))
+        return await call_tool(name, *a, **k)
+    manager.call_tool = call
+
+
 mcp = FastMCP("primavera-p6", instructions=INSTRUCTIONS, **_version_kw)  # keywords: positional order differs in 1.x and 2.x
+refuse_removed(mcp)
 
 
 def _eppm_refusal(tool: str) -> str:
@@ -202,7 +222,7 @@ REGISTERED: dict[str, Callable] = {}  # tool -> what a client call runs (policy 
 LISTED: set[str] = set()  # tools offered to clients (fixed at startup)
 TOKENS = _confirm.TokenStore()
 # Context of the client call being run (two-step flow): {tool, params, token, expected_plan, plan}.
-# Direct calls (tests, internal use) have none and keep the plain confirm=True behaviour of the tool functions.
+# Direct calls (tests, internal use) have none and keep the tool functions' internal apply flag (confirm=True).
 _CALL: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("p6_call", default=None)
 WRITE_DOC = "\n\nTwo steps: the dry run (default) writes nothing; show its plan, then apply with the same arguments."
 # CONFIG tools that list their choices when called without this argument (no plan, no token, nothing applied)
@@ -309,13 +329,13 @@ def _gated(fn: Callable) -> Callable:
     def run(*a, dry_run: bool = True, confirmation_token: Optional[str] = None,
             confirmation_text: Optional[str] = None, **k):
         _before_call(name)
+        if k.pop("confirm", None) is not None:  # the 3.x alias of dry_run=false, refused in 4.0 (B1)
+            raise ValueError(_t(_dep.CONFIRM_REMOVED))
         ba = sig.bind(*a, **k)
         ba.apply_defaults()
         params = dict(ba.arguments)
-        legacy = bool(params.pop("confirm", False))
-        if legacy:  # the hidden alias of dry_run=false, removed in 4.0 (B1)
-            _dep.note(_t(_dep.CONFIRM))
-        apply = legacy or dry_run is False
+        params.pop("confirm", None)  # the tool's internal apply flag: set below, never by a client
+        apply = dry_run is False
         ctx = {"tool": name, "params": params, "token": None, "expected_plan": None, "plan": None}
         if not apply:
             tok = _CALL.set(ctx)
@@ -370,7 +390,9 @@ def _gated(fn: Callable) -> Callable:
 
     # The SDK reads __signature__ as it is (no string evaluation): give it evaluated annotations.
     ev = inspect.signature(fn, eval_str=True)
-    ps = [p.replace(annotation=LegacyConfirm) if p.name == "confirm" else p for p in ev.parameters.values()]
+    # confirm stays in the signature (left out of the schema) so a 3.x client gets the refusal, not a silent dry run
+    ps = [p.replace(annotation=Optional[RemovedConfirm], default=None) if p.name == "confirm" else p
+          for p in ev.parameters.values()]
     P = inspect.Parameter
     ps += [P("dry_run", P.POSITIONAL_OR_KEYWORD, default=True, annotation=DryRun),
            P("confirmation_token", P.POSITIONAL_OR_KEYWORD, default=None, annotation=Optional[ConfirmToken])]
@@ -396,9 +418,30 @@ def _wire(res: Any) -> Any:
     return _json_text(res) if isinstance(res, (dict, list)) else res
 
 
+NULL = {"type": "null"}
+
+
+def _drop_null(node: dict) -> None:
+    """An optional parameter or key without its null branch (in place): anyOf [X, null] becomes X, default null goes.
+    Optional stays optional (not in required); a client that sends null is still accepted by the SDK's own model."""
+    branches = node.get("anyOf")
+    if not (isinstance(branches, list) and NULL in branches):
+        return
+    if node.get("default", 0) is None:
+        del node["default"]
+    rest = [b for b in branches if b != NULL]
+    if len(rest) != 1:
+        node["anyOf"] = rest
+        return
+    del node["anyOf"]
+    for k, v in rest[0].items():
+        node.setdefault(k, v)  # the outer description (Field on the Optional) wins over the inner one
+
+
 def _slim_schema(server, name: str) -> None:
-    """Trim the input schema clients receive for a registered tool (about 15 KB of the full tool list):
-    pydantic's generated 'title' keys, which repeat each parameter's name, and the deprecated names of HIDDEN_OLD
+    """Trim the input schema clients receive for a registered tool (about 22 KB of the full tool list):
+    pydantic's generated 'title' keys, which repeat each parameter's name, the null branch of optional parameters
+    (_drop_null), and the deprecated names of HIDDEN_OLD
     (still accepted: the SDK validates arguments with its own model, not with this schema)."""
     try:
         params = server._tool_manager.get_tool(name).parameters
@@ -409,6 +452,7 @@ def _slim_schema(server, name: str) -> None:
         if isinstance(node, dict):
             if isinstance(node.get("title"), str):
                 del node["title"]
+            _drop_null(node)
             for v in node.values():
                 strip(v)
         elif isinstance(node, list):
@@ -423,8 +467,8 @@ def _slim_schema(server, name: str) -> None:
                 params["required"].remove(old)
 
 
-# Arguments renamed in 4.0 (or the confirm alias): accepted until then with a deprecation notice, left out of the
-# published schema when the tool has the new name, so clients learn the 4.0 name (old name -> new name)
+# Arguments renamed in 4.0 (or the removed confirm alias): left out of the published schema when the tool has the new
+# name, so clients learn the 4.0 name (old name -> new name); still received, to answer with the new name
 HIDDEN_OLD = {"confirm": "dry_run", "original_duration_days": "original_days",
               "remaining_duration_days": "remaining_days", "predecessor_project": "other_project",
               "target": "activity", "sample_size": "limit", "dates": "baseline_dates"}

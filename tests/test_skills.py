@@ -294,26 +294,37 @@ def test_cli_skills(home, capsys):
 
 def test_a_write_tool_only_mentioned_does_not_hide_a_read_only_skill():
     # a shop skill declares its calls in reference/spec.json: a write tool its text only mentions as an optional
-    # follow-up ("edit it in P6, or with p6_update_activity after the user's yes") must not hide it
+    # follow-up ("edit it in P6, or with p6_update_activities after the user's yes") must not hide it
     def spec_of(*tools):
         return (("reference/spec.json", json.dumps({"steps": [{"id": t, "tool": t} for t in tools]})),)
 
-    mention = skills.Skill("mention", "M", "d", (), "Run the steps. To change it, use p6_update_activity.",
+    mention = skills.Skill("mention", "M", "d", (), "Run the steps. To change it, use p6_update_activities.",
                            files=spec_of("p6_float_analysis"))
-    call = skills.Skill("call", "C", "d", (), "Then res = p6_update_activity(project=\"{project}\").",
+    call = skills.Skill("call", "C", "d", (), "Then res = p6_update_activities(project=\"{project}\").",
                         files=spec_of("p6_float_analysis"))
     step = skills.Skill("step", "S", "d", (), "Follow reference/spec.json; p6_import_xer applies it.",
                         files=spec_of("p6_import_xer"))
-    by_hand = skills.Skill("by-hand", "H", "d", (), "Run p6_float_analysis, then p6_update_activity.")
+    by_hand = skills.Skill("by-hand", "H", "d", (), "Run p6_float_analysis, then p6_update_activities.")
     assert mention.required_tools() == ["p6_float_analysis"] and mention.tools() == ["p6_float_analysis",
-                                                                                         "p6_update_activity"]
-    assert call.required_tools() == ["p6_float_analysis", "p6_update_activity"]
+                                                                                         "p6_update_activities"]
+    assert call.required_tools() == ["p6_float_analysis", "p6_update_activities"]
     assert step.required_tools() == ["p6_import_xer"]
-    assert by_hand.required_tools() == ["p6_float_analysis", "p6_update_activity"]  # no spec: every tool named
+    assert by_hand.required_tools() == ["p6_float_analysis", "p6_update_activities"]  # no spec: every tool named
     assert skills.missing_tools(mention, "full", False) == []
-    assert skills.missing_tools(call, "full", False) == ["p6_update_activity"]
+    assert skills.missing_tools(call, "full", False) == ["p6_update_activities"]
     assert skills.missing_tools(step, "full", False) == ["p6_import_xer"]
-    assert skills.missing_tools(by_hand, "full", False) == ["p6_update_activity"]
+    assert skills.missing_tools(by_hand, "full", False) == ["p6_update_activities"]
     # the bundled core set: only the skill that really writes waits for the writes switch
     hidden = {s.name for s in core_skills.bundled_skills() if skills.missing_tools(s, "full", False)}
     assert hidden == {"update-import-safely"}
+
+
+def test_a_skill_naming_a_tool_removed_in_4_0_gets_the_migration_note():
+    skill = skills.Skill("old", "Old", "d", (), "Run p6_update_activity, then p6_nope.")
+    assert skills.house_problems(skill) == [
+        "SKILL.md: p6_update_activity was removed in 4.0: use p6_update_activities with items=[...] (one entry for a "
+        "single edit)", "SKILL.md: unknown tools p6_nope"]
+    item = {"name": "old", "title": "Old", "description": "Old. Use when asked.", "args": [],
+            "template": "Run p6_delete_relationship."}
+    assert any("p6_delete_relationship was removed in 4.0: use p6_delete_relationships with pairs=[...]" in e
+               for e in skills.check_skill(item, strict=True))

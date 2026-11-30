@@ -129,7 +129,8 @@ def test_engine_cache_is_cleared(env):
 def test_edit_log_and_backups_follow_the_new_database(env):
     demo_hash = env.hash()
     use(env, source="database", profile="other")
-    res = env.apply("p6_update_activity", project="OTHER-A", task_code="A1010", task_name="Renamed here")
+    res = env.apply("p6_update_activities", project="OTHER-A",
+                    items=[{"task_code": "A1010", "task_name": "Renamed here"}])
     assert res.get("applied", True) is not False, res
     assert env.hash() == demo_hash  # the saved database is untouched
     con = sqlite3.connect(env.other)
@@ -238,9 +239,10 @@ def test_xer_set_is_read_only(env, tmp_path):
     assert projects(env) == {"DEMO-A"}
     assert env.call("p6_diagnose")["xer_mode"]["files"][0]["file"] == "demo.xer"
     with pytest.raises(ValueError, match="XER-only mode is read only"):
-        env.call("p6_update_activity", project="DEMO-A", task_code="A1010", task_name="x")
+        env.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1010", "task_name": "x"}])
     use(env, source="saved")
-    assert env.call("p6_update_activity", project="DEMO-A", task_code="A1010", task_name="x")["dry_run"]
+    assert env.call("p6_update_activities", project="DEMO-A",
+                    items=[{"task_code": "A1010", "task_name": "x"}])["dry_run"]
 
 
 def test_eppm_profile_needs_a_working_copy(env):
@@ -278,5 +280,5 @@ def test_pmdb_copy_is_read_only(env):
     res = use(env, source="pmdb", profile="plant")
     assert res["active"]["source"] == "pmdb" and res["writes"] == pmdb.READ_ONLY
     with pytest.raises(ValueError, match="read only"):
-        env.call("p6_update_activity", project="DEMO-A", task_code="A1010", task_name="x")
+        env.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1010", "task_name": "x"}])
     assert env.call("p6_diagnose")["pmdb_mode"]["database"] == "plant"

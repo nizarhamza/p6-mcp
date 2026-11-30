@@ -196,18 +196,19 @@ def test_every_write_path_invalidates(p6, monkeypatch, path):
     before = check_fresh(p6, monkeypatch)
     m0 = stats(p6)["misses"]
     if path == "activity":
-        p6.apply("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=12)
+        p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "remaining_days": 12}])
     elif path == "relationship":
-        p6.apply("p6_add_relationship", project="DEMO-A", predecessor_code="A1000", successor_code="A1060",
-                 rel_type="SS", lag_days=2)
+        p6.apply("p6_add_relationships", project="DEMO-A", items=[
+            {"predecessor_code": "A1000", "successor_code": "A1060", "rel_type": "SS", "lag_days": 2}])
     elif path == "assignment":
-        p6.apply("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=180)
+        p6.apply("p6_update_assignments", project="DEMO-A",
+                 items=[{"task_code": "A1020", "resource": "ENG", "budgeted_units": 180}])
     elif path == "options":
         p6.apply("p6_set_schedule_options", project="DEMO-A", options={"sched_float_type": "FT_FF"})
     elif path == "import":
         assert p6.apply("p6_import_xer", path=xer, mode="update", project="DEMO-A")["applied"]
     else:
-        p6.apply("p6_update_activity", project="DEMO-A", task_code="A1020", remaining_duration_days=12)
+        p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "remaining_days": 12}])
         before = check_fresh(p6, monkeypatch)  # the restore puts the network back as it was before this edit
         assert p6.apply("p6_restore_backup", name=backup)["applied"]
     assert s._state._engine_cache == {}  # dropped at the commit

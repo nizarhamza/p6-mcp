@@ -124,9 +124,9 @@ def test_xer_mode_never_writes(xer_mode, xers):
     store = p6.s.DB_PATH
     h = sha(store)
     with pytest.raises(ValueError, match="XER-only mode is read only"):
-        p6.call("p6_update_activity", project="DEMO-A", task_code="A1020", physical_pct=10)
+        p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "physical_pct": 10}])
     with pytest.raises(RuntimeError, match="XER-only mode is read only"):
-        p6.s.p6_update_activity("DEMO-A", "A1020", physical_pct=10, confirm=True)
+        p6.s.p6_update_activities("DEMO-A", [{"task_code": "A1020", "physical_pct": 10}], confirm=True)
     with pytest.raises(RuntimeError, match="XER-only mode is read only"):
         p6.s.p6_backup_database()
     p6.call("p6_health_check", project="DEMO-A", save_snapshot=False)

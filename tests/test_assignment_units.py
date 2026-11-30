@@ -1,7 +1,8 @@
-"""p6_update_assignment / p6_update_assignments on the synthetic database, with the columns P6 uses for
+"""p6_update_assignments on the synthetic database, with the columns P6 uses for
 units added to the copy: linked costs, units/time, budget = remaining for a not started activity, the
 activity's labor totals, refusals, all or nothing batches, and a schema without the optional columns."""
 
+import re
 import sqlite3
 
 import pytest
@@ -53,10 +54,11 @@ def row(p6, tid):
 def test_budget_follows_p6_rules(p6):
     assignments(p6)
     before = p6.hash()
-    dry = p6.call("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=180)
-    assert dry["dry_run"] and "budget 120 -> 180, remaining 120 -> 180" in dry["would_do"][0], dry
+    item = {"task_code": "A1020", "resource": "ENG", "budgeted_units": 180}
+    dry = p6.call("p6_update_assignments", project="DEMO-A", items=[item])
+    assert dry["dry_run"] and "budget 120 -> 180, remaining 120 -> 180" in str(dry["would_do"]), dry
     assert p6.hash() == before
-    res = p6.apply("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=180)
+    res = p6.apply("p6_update_assignments", project="DEMO-A", items=[item])
     assert res["applied"] and "stale_projects" not in res, res
     # budget and remaining linked (not started), costs at 50/unit, units/time x 1.5, labor totals + 60
     assert row(p6, 401) == (180, 180, 0, 9000, 9000, 1.5, 1.5, 180, 180)
@@ -64,9 +66,20 @@ def test_budget_follows_p6_rules(p6):
 
 def test_at_completion_on_an_activity_in_progress(p6):
     assignments(p6)
-    res = p6.apply("p6_update_assignment", project="DEMO-A", taskrsrc_id=402, at_completion_units=100)
+    res = p6.apply("p6_update_assignments", project="DEMO-A", items=[{"taskrsrc_id": 402, "at_completion_units": 100}])
     assert res["applied"], res
     assert row(p6, 402) == (120, 40, 60, 6000, 2000, 1, pytest.approx(40 / 60), 120, 40)
+
+
+def refused(p6, items, why):
+    """The batch refuses as a whole: the message is in an item error and the refuse reasons, or still raised."""
+    try:
+        dry = p6.call("p6_update_assignments", project="DEMO-A", items=items)
+    except ValueError as e:
+        assert re.search(why, str(e)), e
+        return
+    assert dry["would_refuse"] and "confirmation_token" not in dry, dry
+    assert re.search(why, " ".join(i.get("error", "") for i in dry["items"])), dry
 
 
 @pytest.mark.parametrize("kw, why", [
@@ -81,8 +94,7 @@ def test_at_completion_on_an_activity_in_progress(p6):
 def test_refusals(p6, kw, why):
     assignments(p6)
     before = p6.hash()
-    with pytest.raises(Exception, match=why):
-        p6.call("p6_update_assignment", project="DEMO-A", **kw)
+    refused(p6, [kw], why)
     assert p6.hash() == before
 
 
@@ -92,8 +104,7 @@ def test_other_duration_types_refused(p6):
     con.execute("UPDATE TASK SET duration_type = 'DT_FixedQty' WHERE task_id = 103")
     con.commit()
     con.close()
-    with pytest.raises(Exception, match="never changes durations"):
-        p6.call("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=100)
+    refused(p6, [{"task_code": "A1020", "resource": "ENG", "budgeted_units": 100}], "never changes durations")
 
 
 def test_batch_is_all_or_nothing(p6):
@@ -111,8 +122,9 @@ def test_batch_is_all_or_nothing(p6):
 def test_without_the_optional_columns(p6):
     """A schema without cost_per_qty, units/time and activity totals: units written, costs left as they are."""
     assignments(p6, full=False)
-    res = p6.apply("p6_update_assignment", project="DEMO-A", task_code="A1020", resource="ENG", budgeted_units=150)
-    assert res["applied"] and "costs unchanged" in res["done"][0], res
+    res = p6.apply("p6_update_assignments", project="DEMO-A",
+                   items=[{"task_code": "A1020", "resource": "ENG", "budgeted_units": 150}])
+    assert res["applied"] and "costs unchanged" in str(res["items"]), res
     got = p6.sql("SELECT target_qty, remain_qty, target_cost FROM TASKRSRC WHERE taskrsrc_id = 401")[0]
     assert got == (150, 120, 6000)
 
@@ -137,7 +149,7 @@ def summary_tables(p6) -> None:
 def test_summaries_left_stale(p6):
     """No summary table: nothing stale. With P6's summary rows of the resource: counted, never written."""
     assignments(p6)
-    dry = p6.call("p6_update_assignment", project="DEMO-A", taskrsrc_id=401, budgeted_units=150)
+    dry = p6.call("p6_update_assignments", project="DEMO-A", items=[{"taskrsrc_id": 401, "budgeted_units": 150}])
     assert dry["summaries_stale"] == {"stale": False, "tables": {}, "refreshed": [], "advice": None}
     assert not any("Summaries" in line for line in dry["would_do"])
     summary_tables(p6)
@@ -145,10 +157,10 @@ def test_summaries_left_stale(p6):
     p6.s._schema_cache.clear()
     p6.set(trusted_schemas=[fingerprint(p6.db)])
     before = p6.sql("SELECT * FROM SUMTRSRC ORDER BY sumtrsrc_id")
-    res = p6.apply("p6_update_assignment", project="DEMO-A", taskrsrc_id=401, budgeted_units=150)
+    res = p6.apply("p6_update_assignments", project="DEMO-A", items=[{"taskrsrc_id": 401, "budgeted_units": 150}])
     assert res["applied"] and res["summaries_stale"]["tables"] == {"SUMTRSRC": 2}, res
     assert res["summaries_stale"]["refreshed"] == [] and "Tools > Summarize" in res["summaries_stale"]["advice"]
-    assert "Summaries not refreshed (SUMTRSRC 2 row(s))" in res["done"][1]
+    assert "Summaries not refreshed (SUMTRSRC 2 row(s))" in str(res["done"])
     res = p6.apply("p6_update_assignments", project="DEMO-A", items=[{"taskrsrc_id": 402, "remaining_units": 30}])
     assert res["applied"] and res["summaries_stale"]["tables"] == {"SUMTRSRC": 2}, res
     assert p6.sql("SELECT * FROM SUMTRSRC ORDER BY sumtrsrc_id") == before

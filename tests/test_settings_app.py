@@ -721,7 +721,7 @@ def test_instructions_and_skills_pages(qtbot, win, env, monkeypatch):
     monkeypatch.setattr(dlg, "edit_file", lambda f: {"path": "ref/limits.md", "text": "Float under 5 days."})
     dlg.add_file()
     assert dlg.file_list.count() == 1
-    dlg.text.setPlainText("Check {project} with p6_update_activity(project=\"{project}\").")
+    dlg.text.setPlainText("Check {project} with p6_update_activities(project=\"{project}\").")
     dlg._add_arg({"name": "project", "description": "Project ID", "default": None})
     dlg.accept()
     assert dlg.result_data["custom_skills"][0]["args"] == [{"name": "project", "description": "Project ID",
@@ -730,7 +730,7 @@ def test_instructions_and_skills_pages(qtbot, win, env, monkeypatch):
     monkeypatch.setattr(cmds, "edit_skill", lambda item, old: dlg.result_data)
     assert cmds.add() and len(cmds.view.items) == 1 and cmds.current()["name"] == "my-check"
     card = cmds.view.item("my-check")
-    assert card.offered.text() == "Offered: No: needs p6_update_activity"  # Basic profile
+    assert card.offered.text() == "Offered: No: needs p6_update_activities"  # Basic profile
     assert card.source.text() == "Yours" and card.ident.text() == "p6-my-check"
     shown = []
     monkeypatch.setattr(cmds, "show_dialog", shown.append)

@@ -140,7 +140,7 @@ def _remote_tool(name: str, gated: Callable, tool_error: Optional[type],
             return out
         finally:
             audit.write("tool", tool=name, grant=grant, app=app, ip=CLIENT_IP.get(), args=audit.digest(k),
-                        dry_run=not (k.get("confirm") or k.get("dry_run") is False) if writes else None,
+                        dry_run=k.get("dry_run") is not False if writes else None,
                         result=state["result"], ms=timer.ms(), chars=state["chars"])
     if name in policy.REMOTE_FILE_TOOLS:
         call.__signature__ = _files.remote_signature(name, gated)
@@ -252,6 +252,7 @@ def build_mcp(st: config.Settings, verifier: Any, store: Optional[Store] = None,
     auth_kw["validate_token_resource"] = True  # refuse tokens issued for another resource
     srv = S.FastMCP("primavera-p6", instructions=instructions(st), token_verifier=verifier,
                     auth=AuthSettings(**auth_kw), **S._version_kw)
+    S.refuse_removed(srv)
     if store is not None:
         extra = tuple(st.raw.get("remote_extra_redirect_uris") or ())
         _auth.add_routes(srv, public_url(host), resource_url(host), store, extra, fetch, st.raw.get("language"),

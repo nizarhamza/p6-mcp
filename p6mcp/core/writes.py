@@ -203,7 +203,7 @@ def _rel_add(con, project: str, it: Mapping) -> dict:
         raise ValueError(_t("An activity cannot be linked to itself."))
     if con.execute("SELECT 1 FROM TASKPRED r WHERE r.task_id=? AND r.pred_task_id=? AND r.pred_type=?"
                    + _alive(con, "TASKPRED", "r"), (succ["task_id"], pred["task_id"], code)).fetchone():
-        raise _Refused(_t("This relationship already exists, use p6_update_relationship."))
+        raise _Refused(_t("This relationship already exists, use p6_update_relationships."))
     hpd, basis = _lag_hpd(con, pred, succ)
     new_id = _next_key(con, "TASKPRED", "task_pred_id")
     row = {"task_pred_id": new_id, "task_id": succ["task_id"], "pred_task_id": pred["task_id"],
@@ -251,7 +251,7 @@ def _rel_update(con, project: str, it: Mapping) -> dict:
 
 
 def _rel_delete_row(con, r: sqlite3.Row, pred: sqlite3.Row, succ: sqlite3.Row) -> dict:
-    """Hard-delete one TASKPRED row (as P6 and p6_delete_relationship do; P6's trigger logs REFRDEL).
+    """Hard-delete one TASKPRED row (as P6 and p6_delete_relationships do; P6's trigger logs REFRDEL).
     _pred / _succ: task_ids for side effects (not reported)."""
     con.execute("DELETE FROM TASKPRED WHERE task_pred_id=?", (r["task_pred_id"],))
     hpd = _lag_hpd(con, pred, succ)[0]
@@ -271,19 +271,6 @@ def _rel_delete(con, project: str, it: Mapping) -> dict:
     if err:
         raise _Refused(err)
     return _rel_delete_row(con, r, pred, succ)
-
-
-def _single_link(fn: Callable, project: str, it: Mapping, confirm: bool) -> dict:
-    """One link change as its own transaction (the single-link tools)."""
-    with _write_session(confirm) as (con, backup):
-        try:
-            x = fn(con, project, it)
-        except _Refused as e:
-            return {"applied": False, "error": str(e)}
-        plan = [x["plan"]]
-        if backup:
-            plan.append(_t("Backup: {path}", path=backup))
-        return _commit(con, plan, confirm, projects=x["projects"], log=x["log"])
 
 
 _ENDS = {"predecessor_code", "successor_code"}
@@ -1119,7 +1106,7 @@ def _asg_update(con, project: str, it: Mapping) -> dict:
     notes: list[str] = []
     if "actual_units" in vals:
         if st == "TK_NotStart" and vals["actual_units"] > 0:
-            raise ValueError(_t("{code} is not started: set its actual start first (p6_update_activity), then actual "
+            raise ValueError(_t("{code} is not started: set its actual start first (p6_update_activities), then actual "
                                 "units.", code=code))
         if vals["actual_units"] < ot:
             raise ValueError(_t("actual_units {actual:g} is less than the overtime actual {ot:g}",

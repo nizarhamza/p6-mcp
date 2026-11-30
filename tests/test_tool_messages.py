@@ -206,7 +206,7 @@ def test_errors_and_refusals_follow_the_language_setting(fr, monkeypatch):
         fr.call("p6_get_activity", project="DEMO-A", task_code="NOPE")
     fr.set(language="fr", allow_writes=False)
     with pytest.raises(ValueError, match="Les opérations d'écriture sont désactivées"):
-        fr.call("p6_update_activity", project="DEMO-A", task_code="A1020", physical_pct=10)
+        fr.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "physical_pct": 10}])
     fr.set(tool_profile="basic")
     with pytest.raises(ValueError, match="profil d'outils"):
         fr.call("p6_sql_select", sql="select 1")
@@ -219,11 +219,11 @@ def test_errors_and_refusals_follow_the_language_setting(fr, monkeypatch):
 
 
 def test_two_step_write_in_french_keeps_the_edit_log_english(fr):
-    kw = {"project": "DEMO-A", "task_code": "A1020", "physical_pct": 10}
-    dry = fr.call("p6_update_activity", **kw)
+    kw = {"project": "DEMO-A", "items": [{"task_code": "A1020", "physical_pct": 10}]}
+    dry = fr.call("p6_update_activities", **kw)
     assert dry["dry_run"] is True and dry["confirmation_token"] in dry["next"] and "Montrez" in dry["next"]
     assert all(type(line) is str for line in dry["would_do"])
-    res = fr.call("p6_update_activity", **kw, dry_run=False, confirmation_token=dry["confirmation_token"])
+    res = fr.call("p6_update_activities", **kw, dry_run=False, confirmation_token=dry["confirmation_token"])
     assert res["applied"] is True and "F9" in res["next"]
     assert res["done"][:len(dry["would_do"])] == dry["would_do"]  # the plan in French, both times
     with open(res["edit_log"]["file"], encoding="utf-8") as fh:
@@ -241,10 +241,10 @@ def test_confirmation_text_stays_english(fr):
 
 
 def test_a_language_change_between_dry_run_and_apply_keeps_the_plan(fr):
-    kw = {"project": "DEMO-A", "task_code": "A1020", "physical_pct": 20}
-    dry = fr.call("p6_update_activity", **kw)
+    kw = {"project": "DEMO-A", "items": [{"task_code": "A1020", "physical_pct": 20}]}
+    dry = fr.call("p6_update_activities", **kw)
     fr.set(language="en")
-    res = fr.call("p6_update_activity", **kw, dry_run=False, confirmation_token=dry["confirmation_token"])
+    res = fr.call("p6_update_activities", **kw, dry_run=False, confirmation_token=dry["confirmation_token"])
     assert res["applied"] is True  # the plan digest is taken on the English text
 
 

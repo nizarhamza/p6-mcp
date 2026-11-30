@@ -7,70 +7,20 @@ from typing import Mapping, Optional
 
 from p6mcp.core.constants import ACT_LINKS_CAP, STATUS_NAMES, TYPE_NAMES
 from p6mcp.registry import (
-    ActEdits, ActivityId, AsgEdits, CstrName, DateTimeStr, LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities,
-    NonNegDays, NonNegQty, Pct, ProjectId, RelType, _tool, UdfEdits, UdfValue,
+    ActEdits, ActivityId, AsgEdits, LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities,
+    ProjectId, _tool, UdfEdits,
 )
 from p6mcp.core.db import _alive, _cols, _connect, _project_id, _task
 from p6mcp.core.props import _sched_options
-from p6mcp.core.read import _act_details, _rel_code, _rel_row_fn, _rel_sql
+from p6mcp.core.read import _act_details, _rel_row_fn, _rel_sql
 from p6mcp.core.writes import (
-    _act_add_batch, _act_check, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_update, _batch, _batch_commit,
-    _commit, _items_arg, _link_batch, MAX_BATCH, NEW_DATES_NOTE, _Refused, _rel_add, _rel_delete, _rel_update,
-    _side_effects, _single_link, _sum_plan, _summaries_stale, _udf_next, _udf_set, _write_session,
+    _act_add_batch, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_update, _batch, _batch_commit,
+    _commit, _items_arg, _link_batch, MAX_BATCH, NEW_DATES_NOTE, _rel_add, _rel_delete, _rel_update,
+    _side_effects, _sum_plan, _summaries_stale, _udf_next, _udf_set, _write_session,
 )
 from p6mcp.registry import CodeEdits, WbsMoves  # activity code values and WBS moves
 from p6mcp.core.writes import _act_move, _code_set, _codes_next, _moves_next
 from p6mcp.messages import _join, _t
-from p6mcp import deprecations as _dep
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_add_relationship(
-    project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
-    rel_type: RelType = "FS", lag_days: float = 0,
-    predecessor_project: Optional[ProjectId] = None, confirm: bool = False,
-    other_project: Optional[ProjectId] = None,
-) -> dict:
-    """Deprecated, removed in 4.0: use p6_add_relationships with one item (same keys and rules). Adds one
-    relationship predecessor -> successor."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_add_relationship", batch="p6_add_relationships"))
-    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
-    _rel_code(rel_type, "rel_type")
-    return _single_link(_rel_add, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
-                                            "rel_type": rel_type, "lag_days": lag_days, "other_project": other},
-                        confirm)
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_relationship(
-    project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
-    rel_type: Optional[RelType] = None, lag_days: Optional[float] = None,
-    predecessor_project: Optional[ProjectId] = None, current_type: Optional[RelType] = None,
-    confirm: bool = False, other_project: Optional[ProjectId] = None,
-) -> dict:
-    """Deprecated, removed in 4.0: use p6_update_relationships with one item (same keys and rules). Changes the
-    type and/or lag of one relationship."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_update_relationship", batch="p6_update_relationships"))
-    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
-    if rel_type:
-        _rel_code(rel_type, "rel_type")
-    return _single_link(_rel_update, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
-                                               "rel_type": rel_type, "lag_days": lag_days, "current_type": current_type,
-                                               "other_project": other}, confirm)
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_delete_relationship(
-    project: ProjectId, predecessor_code: ActivityId, successor_code: ActivityId,
-    predecessor_project: Optional[ProjectId] = None, current_type: Optional[RelType] = None,
-    confirm: bool = False, other_project: Optional[ProjectId] = None,
-) -> dict:
-    """Deprecated, removed in 4.0: use p6_delete_relationships with pairs=[one pair] (same keys and rules).
-    Deletes one relationship; current_type picks it when several types link the two activities."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_delete_relationship", batch="p6_delete_relationships"))
-    other = _dep.pick("other_project", other_project, "predecessor_project", predecessor_project)
-    return _single_link(_rel_delete, project, {"predecessor_code": predecessor_code, "successor_code": successor_code,
-                                               "current_type": current_type, "other_project": other}, confirm)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
@@ -111,45 +61,6 @@ def p6_update_relationships(project: ProjectId, items: LinkEdits, confirm: bool 
     items = _items_arg(items)
     return _link_batch(project, items, "update", confirm, _rel_update,
                        _t("Change {n} relationship(s)", n=len(items)))
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_activity(
-    project: ProjectId, task_code: ActivityId,
-    task_name: Optional[str] = None,
-    original_duration_days: Optional[NonNegDays] = None,
-    remaining_duration_days: Optional[NonNegDays] = None,
-    constraint: Optional[CstrName] = None,
-    constraint_date: Optional[DateTimeStr] = None,
-    actual_start: Optional[DateTimeStr] = None,
-    actual_finish: Optional[DateTimeStr] = None,
-    physical_pct: Optional[Pct] = None,
-    allow_after_data_date: bool = False,
-    confirm: bool = False,
-    original_days: Optional[NonNegDays] = None,
-    remaining_days: Optional[NonNegDays] = None,
-) -> dict:
-    """Deprecated, removed in 4.0: use p6_update_activities with one item (same keys and rules). Edits one
-    activity."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_update_activity", batch="p6_update_activities"))
-    orig = _dep.pick("original_days", original_days, "original_duration_days", original_duration_days)
-    rem = _dep.pick("remaining_days", remaining_days, "remaining_duration_days", remaining_duration_days)
-    it = {k: v for k, v in (
-        ("task_code", task_code), ("task_name", task_name), ("original_days", orig), ("remaining_days", rem),
-        ("constraint", constraint), ("constraint_date", constraint_date), ("actual_start", actual_start),
-        ("actual_finish", actual_finish), ("physical_pct", physical_pct)) if v is not None}
-    if allow_after_data_date:
-        it["allow_after_data_date"] = True
-    _act_check(it)  # a malformed value fails before any lock or backup
-    with _write_session(confirm) as (con, backup):
-        try:
-            r = _act_update(con, project, it)
-        except _Refused as e:
-            return {"applied": False, "error": str(e)}
-        plan = list(r["_lines"])
-        if backup:
-            plan.append(_t("Backup: {path}", path=backup))
-        return _commit(con, plan, confirm, projects=r["projects"], log=r["log"])
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
@@ -200,35 +111,6 @@ def p6_add_activities(project: ProjectId, items: NewActivities, confirm: bool = 
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_assignment(
-    project: ProjectId, task_code: Optional[ActivityId] = None, resource: Optional[str] = None,
-    role: Optional[str] = None, taskrsrc_id: Optional[int] = None,
-    budgeted_units: Optional[NonNegQty] = None, actual_units: Optional[NonNegQty] = None,
-    remaining_units: Optional[NonNegQty] = None, at_completion_units: Optional[NonNegQty] = None,
-    confirm: bool = False,
-) -> dict:
-    """Deprecated, removed in 4.0: use p6_update_assignments with one item (same keys and rules). Sets the units
-    of one resource assignment."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_update_assignment", batch="p6_update_assignments"))
-    it = {k: v for k, v in (
-        ("task_code", task_code), ("resource", resource), ("role", role), ("taskrsrc_id", taskrsrc_id),
-        ("budgeted_units", budgeted_units), ("actual_units", actual_units), ("remaining_units", remaining_units),
-        ("at_completion_units", at_completion_units)) if v is not None}
-    with _write_session(confirm) as (con, backup):
-        try:
-            x = _asg_update(con, project, it)
-        except _Refused as e:
-            return {"applied": False, "error": str(e)}
-        sums = _summaries_stale(con, [x["_sum"]])
-        plan = [x["plan"], *_sum_plan(sums)]
-        if backup:
-            plan.append(_t("Backup: {path}", path=backup))
-        res = _commit(con, plan, confirm, projects=x["projects"], log=x["log"])
-        res["summaries_stale"] = sums
-        return res
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = False) -> dict:
     """Set the units of resource assignments in one transaction (all or nothing), as P6 recalculates them. Item:
     {taskrsrc_id (p6_get_activity assignments), or task_code with resource (Resource ID) or role, then
@@ -259,16 +141,6 @@ def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = F
                             tail=_sum_plan(sums))
         res["summaries_stale"] = sums
         return res
-
-
-@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_udf(project: ProjectId, task_code: ActivityId, udf: str, value: Optional[UdfValue] = None,
-                  clear: bool = False, confirm: bool = False) -> dict:
-    """Deprecated, removed in 4.0: use p6_update_udfs with one item (same keys and rules). Sets or clears one
-    activity UDF value."""
-    _dep.note(_t(_dep.SINGULAR, tool="p6_update_udf", batch="p6_update_udfs"))
-    return _udf_next(_single_link(_udf_set, project, {"task_code": task_code, "udf": udf, "clear": bool(clear),
-                                                      **({"value": value} if value is not None else {})}, confirm))
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})

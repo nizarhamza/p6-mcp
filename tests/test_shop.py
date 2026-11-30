@@ -97,7 +97,7 @@ def test_check_shared():
     assert any("description is empty" in e for e in shop.check_shared(dict(SKILL, description="")))
     m = shop.meta(SKILL)
     assert m["tools"] == ["p6_float_analysis"] and m["writes"] is False and m["min_app_version"] == __version__
-    assert shop.meta(dict(SKILL, template="p6_update_activity"))["writes"] is True
+    assert shop.meta(dict(SKILL, template="p6_update_activities"))["writes"] is True
 
 
 def test_catalog_reads():
@@ -412,7 +412,7 @@ def test_run_refresh_brings_the_clients_in_line_and_xer_mode_offers_no_write_ski
     from p6mcp import clients
     read = {"name": "float-watch", "title": "Float watch", "description": "Float. Use when asked.", "args": [],
             "template": "Run p6_float_analysis.", "enabled": True}
-    write = dict(read, name="bulk-update", description="Updates. Use when asked.", template="Run p6_update_activity.")
+    write = dict(read, name="bulk-update", description="Updates. Use when asked.", template="Run p6_update_activities.")
     data = config.validate({"tool_profile": "full", "allow_writes": True, "core_skills_installed": True,
                             "custom_skills": [read]})
     config.save(data)
@@ -442,7 +442,7 @@ def shop_server(server, p6, tmp_path, monkeypatch):
     for var, sub in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local"), ("USERPROFILE", "User")):
         (tmp_path / sub).mkdir(exist_ok=True)
         monkeypatch.setenv(var, str(tmp_path / sub))  # the clients' skills folders of a fake profile
-    cat = Catalog(SKILL, dict(SKILL, name="bulk-update", title="Bulk update", template="Use p6_update_activity.",
+    cat = Catalog(SKILL, dict(SKILL, name="bulk-update", title="Bulk update", template="Use p6_update_activities.",
                               description="Updates activities. Use when asked to update many."),
                   builtins=("delay-whatif",))
     index, fetch = shop.fetch_index, shop.fetch_skill  # server._shop is this module: keep the real functions

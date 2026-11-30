@@ -88,9 +88,8 @@ XER_READ_ONLY = (_t("XER-only mode is read only: the XER files are analysed, nev
 EPPM_TOOLS = ("p6_eppm_projects", "p6_eppm_pull", "p6_eppm_status")
 # Edits allowed on a P6 EPPM working copy: the ones the push can send (docs/EPPM_PLAN.md 4.1), plus the local backups
 EPPM_EDIT_TOOLS = frozenset({
-    "p6_update_activity", "p6_update_activities", "p6_update_assignment", "p6_update_assignments",
-    "p6_add_relationship", "p6_add_relationships", "p6_update_relationship", "p6_update_relationships",
-    "p6_delete_relationship", "p6_delete_relationships", "p6_backup_database", "p6_restore_backup",
+    "p6_update_activities", "p6_update_assignments", "p6_add_relationships", "p6_update_relationships",
+    "p6_delete_relationships", "p6_backup_database", "p6_restore_backup",
     "p6_eppm_push", "p6_eppm_schedule", "p6_eppm_discard",
     "p6_import_progress"})  # its edits are p6_update_activities edits
 EPPM_NEXT = (_t("Changed in the local working copy only: nothing is sent to the P6 EPPM server until p6_eppm_push "

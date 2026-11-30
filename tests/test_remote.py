@@ -88,9 +88,9 @@ def test_every_tool_has_a_remote_decision(server):
 def test_remote_listing():
     full = dict(profile="full", allow_writes=True)
     assert policy.remote_listed("p6_list_projects", **full, remote_writes=False)
-    assert not policy.remote_listed("p6_update_activity", **full, remote_writes=False)
-    assert policy.remote_listed("p6_update_activity", **full, remote_writes=True)
-    assert not policy.remote_listed("p6_update_activity", "full", False, True)  # local writes off: not listed
+    assert not policy.remote_listed("p6_update_activities", **full, remote_writes=False)
+    assert policy.remote_listed("p6_update_activities", **full, remote_writes=True)
+    assert not policy.remote_listed("p6_update_activities", "full", False, True)  # local writes off: not listed
     assert not policy.remote_listed("p6_delete_project", **full, remote_writes=True)
     assert not policy.remote_listed("p6_export_dashboard", **full, remote_writes=True)
     assert policy.remote_listed("p6_export_dashboard", **full, remote_writes=False, files=True)
@@ -104,10 +104,10 @@ def test_remote_refusal_rules():
     r = policy.remote_refusal
     assert r("p6_list_projects", "full", True, False, None) == policy.REMOTE_NO_GRANT
     assert r("p6_list_projects", "full", True, False, READ) is None
-    assert r("p6_update_activity", "full", True, False, WRITE) == policy.REMOTE_WRITES_OFF
-    assert r("p6_update_activity", "full", True, True, READ) == policy.REMOTE_SCOPE_OFF
-    assert r("p6_update_activity", "full", True, True, WRITE) is None
-    assert r("p6_update_activity", "full", False, True, WRITE) == policy.WRITES_OFF  # local rule on top
+    assert r("p6_update_activities", "full", True, False, WRITE) == policy.REMOTE_WRITES_OFF
+    assert r("p6_update_activities", "full", True, True, READ) == policy.REMOTE_SCOPE_OFF
+    assert r("p6_update_activities", "full", True, True, WRITE) is None
+    assert r("p6_update_activities", "full", False, True, WRITE) == policy.WRITES_OFF  # local rule on top
     assert "not available to remote clients" in r("p6_delete_project", "full", True, True, WRITE)
     assert "xer_path" in r("p6_schedule_options", "full", True, False, READ, args={"xer_path": "C:\\a.xer"})
     assert r("p6_schedule_options", "full", True, False, READ, args={"project": "DEMO-A"}) is None
@@ -120,14 +120,14 @@ def test_remote_refusal_rules():
 
 def test_confirmation_token_is_bound_to_its_connection():
     store = confirm.TokenStore()
-    g = store.issue("p6_update_activity", {"a": 1}, "x.db", "plan", owner="grant-a")
+    g = store.issue("p6_update_activities", {"a": 1}, "x.db", "plan", owner="grant-a")
     with pytest.raises(confirm.TokenError, match="another connection"):
-        store.check("p6_update_activity", {"a": 1}, "x.db", g.token, owner="grant-b")
+        store.check("p6_update_activities", {"a": 1}, "x.db", g.token, owner="grant-b")
     with pytest.raises(confirm.TokenError, match="another connection"):
-        store.check("p6_update_activity", {"a": 1}, "x.db", g.token)  # a local client cannot use it either
-    assert store.check("p6_update_activity", {"a": 1}, "x.db", g.token, owner="grant-a") is g
-    local = store.issue("p6_update_activity", {"a": 1}, "x.db", "plan")
-    assert store.check("p6_update_activity", {"a": 1}, "x.db", local.token) is local
+        store.check("p6_update_activities", {"a": 1}, "x.db", g.token)  # a local client cannot use it either
+    assert store.check("p6_update_activities", {"a": 1}, "x.db", g.token, owner="grant-a") is g
+    local = store.issue("p6_update_activities", {"a": 1}, "x.db", "plan")
+    assert store.check("p6_update_activities", {"a": 1}, "x.db", local.token) is local
 
 
 # ----------------------------------------------------------------- shaping
@@ -288,38 +288,45 @@ def test_tool_list_and_read_call(live):
         return names, _body(res)
     names, body = _session(live, "tok-read", steps)
     assert names == set(remote.remote_tools(live["st"]))
-    assert not names & (EXPECTED_NEVER | EXPECTED_FILES) and "p6_update_activity" in names
+    assert not names & (EXPECTED_NEVER | EXPECTED_FILES) and "p6_update_activities" in names
     assert "p6_remote_upload_link" not in names  # file handoff is off by default
     assert any(r.get("proj_short_name", r.get("project")) == "DEMO-A" or "DEMO-A" in json.dumps(r)
                for r in body["rows"])
 
 
 def test_write_needs_the_write_scope(live):
-    args = {"project": "DEMO-A", "task_code": "A1020", "remaining_duration_days": 12}
+    args = {"project": "DEMO-A", "items": [{"task_code": "A1020", "remaining_days": 12}]}
 
     async def steps(s):
-        return await s.call_tool("p6_update_activity", args)
+        return await s.call_tool("p6_update_activities", args)
     res = _session(live, "tok-read", steps)
     assert res.is_error and "approved read only" in res.content[0].text
 
 
+def test_a_removed_tool_name_answers_with_the_4_0_refusal(live):
+    async def steps(s):
+        return await s.call_tool("p6_update_activity", {"project": "DEMO-A", "task_code": "A1020"})
+    res = _session(live, "tok-write", steps)
+    assert res.is_error and "p6_update_activity was removed in 4.0: use p6_update_activities" in res.content[0].text
+
+
 def test_two_step_write_is_bound_to_the_connection(live):
-    args = {"project": "DEMO-A", "task_code": "A1020", "remaining_duration_days": 12}
+    args = {"project": "DEMO-A", "items": [{"task_code": "A1020", "remaining_days": 12}]}
 
     async def dry(s):
-        return _body(await s.call_tool("p6_update_activity", args))
+        return _body(await s.call_tool("p6_update_activities", args))
     d = _session(live, "tok-write", dry)
     assert d["dry_run"] and d["confirmation_token"]
 
     async def other(s):  # another connection (ChatGPT, say) replays the token
-        return await s.call_tool("p6_update_activity", dict(args, dry_run=False,
+        return await s.call_tool("p6_update_activities", dict(args, dry_run=False,
                                                             confirmation_token=d["confirmation_token"]))
     res = _session(live, "tok-write-2", other)
     assert res.is_error and "another connection" in res.content[0].text
     assert live["p6"].sql("SELECT remain_drtn_hr_cnt FROM TASK WHERE task_code = 'A1020'")[0][0] != 96
 
     async def same(s):  # the same connection, in a new MCP session: allowed
-        return _body(await s.call_tool("p6_update_activity", dict(args, dry_run=False,
+        return _body(await s.call_tool("p6_update_activities", dict(args, dry_run=False,
                                                                   confirmation_token=d["confirmation_token"])))
     done = _session(live, "tok-write", same)
     assert done["applied"] is True
