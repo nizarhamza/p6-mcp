@@ -290,3 +290,30 @@ def test_cli_skills(home, capsys):
     assert cli(["skills", "install", "claude_desktop"]) == 1
     assert cli(["commands", "remove", "cursor"]) == 0  # the name of P6 MCP 1.4 to 1.7 still works
     assert f"cursor: {len(NAMES)} removed" in capsys.readouterr().out
+
+
+def test_a_write_tool_only_mentioned_does_not_hide_a_read_only_skill():
+    # a shop skill declares its calls in reference/spec.json: a write tool its text only mentions as an optional
+    # follow-up ("edit it in P6, or with p6_update_activity after the user's yes") must not hide it
+    def spec_of(*tools):
+        return (("reference/spec.json", json.dumps({"steps": [{"id": t, "tool": t} for t in tools]})),)
+
+    mention = skills.Skill("mention", "M", "d", (), "Run the steps. To change it, use p6_update_activity.",
+                           files=spec_of("p6_float_analysis"))
+    call = skills.Skill("call", "C", "d", (), "Then res = p6_update_activity(project=\"{project}\").",
+                        files=spec_of("p6_float_analysis"))
+    step = skills.Skill("step", "S", "d", (), "Follow reference/spec.json; p6_import_xer applies it.",
+                        files=spec_of("p6_import_xer"))
+    by_hand = skills.Skill("by-hand", "H", "d", (), "Run p6_float_analysis, then p6_update_activity.")
+    assert mention.required_tools() == ["p6_float_analysis"] and mention.tools() == ["p6_float_analysis",
+                                                                                         "p6_update_activity"]
+    assert call.required_tools() == ["p6_float_analysis", "p6_update_activity"]
+    assert step.required_tools() == ["p6_import_xer"]
+    assert by_hand.required_tools() == ["p6_float_analysis", "p6_update_activity"]  # no spec: every tool named
+    assert skills.missing_tools(mention, "full", False) == []
+    assert skills.missing_tools(call, "full", False) == ["p6_update_activity"]
+    assert skills.missing_tools(step, "full", False) == ["p6_import_xer"]
+    assert skills.missing_tools(by_hand, "full", False) == ["p6_update_activity"]
+    # the bundled core set: only the skill that really writes waits for the writes switch
+    hidden = {s.name for s in core_skills.bundled_skills() if skills.missing_tools(s, "full", False)}
+    assert hidden == {"update-import-safely"}

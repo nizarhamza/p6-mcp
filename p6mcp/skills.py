@@ -47,7 +47,33 @@ class Skill:
     files: tuple[tuple[str, str], ...] = ()  # reference files (path, text) written beside SKILL.md
 
     def tools(self) -> list[str]:
+        """Every p6_ tool the skill names (house rules, the shop listing, the Skills page)."""
         return sorted(set(re.findall(r"\bp6_\w+", "\n".join([self.template] + [t for _p, t in self.files]))))
+
+    def spec_tools(self) -> Optional[set[str]]:
+        """Tools of the steps of the skill's reference/spec.json (a shop skill declares its calls there), None
+        when it has no readable spec."""
+        for path, text in self.files:
+            if path.replace("\\", "/").endswith("reference/spec.json"):
+                try:
+                    steps = json.loads(text).get("steps", [])
+                    return {s["tool"] for s in steps if isinstance(s, dict) and s.get("tool")}
+                except (ValueError, AttributeError, TypeError):
+                    return None
+        return None
+
+    def required_tools(self) -> list[str]:
+        """Tools that must be offered for the skill to be offered: every tool it names, except, for a skill
+        with a spec, a write tool that neither a step nor a p6_x(...) call uses. Such a write tool is only
+        mentioned (an optional follow-up such as "edit it in P6, or with p6_update_activity after the user's
+        yes") and does not hide a read-only skill when writes are off. A skill without a spec (written by
+        hand: "Run p6_import_xer.") needs every tool it names."""
+        spec = self.spec_tools()
+        if spec is None:
+            return self.tools()
+        called = spec | {t for t, _a in tool_calls("\n".join([self.template] + [t for _p, t in self.files]))}
+        return [t for t in self.tools()  # an unknown name stays required: missing_tools reports it
+                if t not in policy.TOOL_KIND or not policy.is_write(t) or t in called]
 
 
 RULES = """## Rules for every P6 skill
@@ -279,9 +305,10 @@ def tool_settings(cfg: Optional[dict]) -> tuple[str, bool]:
 
 
 def missing_tools(skill: Skill, profile: str, allow_writes: bool) -> list[str]:
-    """Tools the skill names that are not offered under these settings (an unknown name, from a typo or a
-    newer MCP for Primavera P6, is never offered)."""
-    return [t for t in skill.tools() if t not in policy.TOOL_KIND or not policy.listed(t, profile, allow_writes)]
+    """Tools the skill needs (Skill.required_tools) that are not offered under these settings (an unknown name,
+    from a typo or a newer MCP for Primavera P6, is never offered)."""
+    return [t for t in skill.required_tools()
+            if t not in policy.TOOL_KIND or not policy.listed(t, profile, allow_writes)]
 
 
 def available(skill: Skill, profile: str, allow_writes: bool) -> bool:

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "catalog": "nizarhamza/p6-mcp-shop",
-  "commit": "3b082c3cf91e3f62fa1c5fd4c87a08d6848bc949",
+  "commit": "27c727d62e088db536c6c3398a7c9e42484fc3e4",
   "skills": [
     {
       "name": "baseline-variance",
@@ -10,8 +10,8 @@
     },
     {
       "name": "delay-whatif",
-      "version": 2,
-      "sha256": "8b0f22bca8e3d09fcd5eff7cb641bd26de390af5bb34c41fa5335689b375bcbd"
+      "version": 3,
+      "sha256": "8c7e7c7b2bf7d161b70a83962b2ed158d33bc289a11456109411b113a6b7e44a"
     },
     {
       "name": "export-dashboard",
@@ -60,13 +60,18 @@
     },
     {
       "name": "schedule-quality-audit",
-      "version": 3,
-      "sha256": "6b0bbe9d662ef10c0e1aaed7996e8fa1b4eb0cacc9065370f3b9a4815d5ba66a"
+      "version": 4,
+      "sha256": "55258a0eceed450b0e16dd29b47d79bd3cb4512e281135a2221d8c084d2b086d"
     },
     {
       "name": "schedule-risk",
+      "version": 3,
+      "sha256": "bc2ab24cc4a94e983a90a00b4d933827f3b85b200e3f3d2fecbbff62d6df056b"
+    },
+    {
+      "name": "time-impact-analysis",
       "version": 2,
-      "sha256": "6236cf4045502f7d74d0a12fd589b4895f3e83f84e6b63243409b10896cec67f"
+      "sha256": "4bf83ca613def72a492e9c66165b21ca11b29178e4825d0af9cee47b11d147a1"
     },
     {
       "name": "trend-report",
