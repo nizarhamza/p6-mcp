@@ -8,8 +8,9 @@ import multiprocessing
 import os
 import pickle
 import random
+import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, wait
 from statistics import NormalDist
 from typing import Any, Mapping, Optional, Sequence
 
@@ -40,6 +41,15 @@ RISK_CAVEAT_MODEL = (_t("An estimate built on assumed duration ranges, correlati
 RISK_POOL_MIN_WORK = 200_000  # iterations x recomputed activities from which worker processes pay off (measured)
 RISK_POOL_CHUNKS = 2  # slices of the iterations per worker
 RISK_WORKERS_DEFAULT = max(1, min(4, (os.cpu_count() or 1) - 1))
+RISK_TIME_LIMIT = 45  # seconds for a whole call by default (0 = no limit): some clients stop a tool call at 60 s
+RISK_CALIBRATION_S = 0.5  # iterations timed in this process before deciding on worker processes (they count)
+RISK_WORKER_START_S = 3.0  # what starting the worker processes costs (measured 2 to 4 s, mostly importing mcp)
+RISK_POOL_GAIN = 0.75  # worker processes only when they should take at most this share of the time of one process
+RISK_POOL_EFFICIENCY = 0.7  # share of the ideal speed-up the workers give (measured 0.68 with 4 on a large project)
+RISK_CHUNK_S = 2.0  # after a calibration, slices of about this many seconds (they balance the workers; a slice
+#                     the time limit cuts is lost)
+RISK_POOL_CHUNKS_TIMED = 8  # with a time limit and no calibration, slices per worker
+_clock = time.perf_counter  # the clock of the time limit and of the calibration (the tests replace it)
 RISK_P6_COLS = ("status_code", "risk_to_type", "pre_rsp_prblty", "pre_rsp_schd_prblty", "post_rsp_prblty",
                 "post_rsp_schd_prblty")  # PROJRISK values shown as stored (P6 scale levels, not numbers)
 _N01 = NormalDist()
@@ -417,8 +427,9 @@ class _RiskSim:
                         rem[n] = max(0.0, rem[n] + x * hpd)
         return rem, fired
 
-    def iterate(self, start: int, stop: int) -> dict:
-        """Iterations start .. stop - 1: {ends, crit (Counter), ms {task_id: [(es, ef)]}, fired} in iteration order."""
+    def iterate(self, start: int, stop: int, stop_at: Optional[float] = None) -> dict:
+        """Iterations start .. stop - 1: {ends, crit (Counter), ms {task_id: [(es, ef)]}, fired} in iteration order;
+        with stop_at (a time of _clock), the iterations end after the first one that finishes at or past it."""
         rng = random.Random(self.seed)
         _skip(rng, start * len(self.sampled))
         cpm, plan, fixed = self.cpm, self.plan, (self.base, self.sub)
@@ -436,6 +447,8 @@ class _RiskSim:
             for m in self.mids:
                 ms[m].append((res[m]["es"], res[m]["ef"]))
             fired.append(f)
+            if stop_at is not None and _clock() >= stop_at:
+                break
         return {"ends": ends, "crit": crit, "ms": ms, "fired": fired}
 
 
@@ -459,37 +472,121 @@ def _risk_workers(workers: Any) -> int:
     return min(int(workers), max(1, os.cpu_count() or 1))
 
 
-def _risk_iterate(sim: _RiskSim, n_iter: int, workers: int) -> tuple[dict, dict]:
-    """(the iterations merged in iteration order, {workers, note}). Worker processes (spawn) run slices of the
-    iterations when workers > 1 and iterations x recomputed activities reach RISK_POOL_MIN_WORK; the draws of an
-    iteration do not depend on its slice, so the output is the same for any worker count. Any failure of the pool
-    runs every iteration in this process, with a note."""
-    work = n_iter * max(1, len(sim.sub))
-    if workers <= 1 or work < RISK_POOL_MIN_WORK:
-        note = None if workers <= 1 else (_t("no worker process: {work:,} activity passes, worker processes start "
-                                             "from {min_work:,}", work=work, min_work=RISK_POOL_MIN_WORK))
-        return sim.iterate(0, n_iter), {"workers": 1, "note": note}
-    n_chunks = min(n_iter, workers * RISK_POOL_CHUNKS)
-    cuts = [n_iter * k // n_chunks for k in range(n_chunks + 1)]
+def _risk_time_limit(value: Any) -> float:
+    """The time limit asked, in seconds (0 = none)."""
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or value < 0):
+        raise ValueError(_t("time_limit must be a number of seconds, 0 or more (0 = no limit)"))
+    return float(value)
+
+
+def _risk_deadline(limit: float) -> Optional[float]:
+    """The _clock time at which the iterations stop (None: no limit)."""
+    return _clock() + limit if limit > 0 else None
+
+
+def _risk_merge(parts: Sequence[dict], mids: Sequence) -> dict:
+    """Slices of iterations, in iteration order, as one."""
+    out: dict = {"ends": [], "crit": Counter(), "ms": {m: [] for m in mids}, "fired": []}
+    for p in parts:
+        out["ends"] += p["ends"]
+        out["crit"].update(p["crit"])
+        for m in mids:
+            out["ms"][m] += p["ms"][m]
+        out["fired"] += p["fired"]
+    return out
+
+
+def _risk_pool(sim: _RiskSim, start: int, n_iter: int, workers: int, deadline: Optional[float],
+               per_iter: Optional[float]) -> list:
+    """Iterations start .. n_iter - 1 in spawn worker processes, as slices in iteration order. After a calibration
+    (per_iter, seconds an iteration) the slices are short, about RISK_CHUNK_S each (short slices keep every worker
+    busy to the end: 15 s against 22 s for 1,000 iterations of a large project with 4 workers); with a deadline and
+    no calibration, RISK_POOL_CHUNKS_TIMED per worker. With a deadline only the slices finished in an unbroken run
+    from the first one are kept, so the iterations done are always the first ones. Raises when the pool fails."""
+    rest = n_iter - start
+    n_chunks = workers * RISK_POOL_CHUNKS
+    if per_iter:
+        n_chunks = max(n_chunks, math.ceil(rest * per_iter / RISK_CHUNK_S))
+    elif deadline is not None:
+        n_chunks = workers * RISK_POOL_CHUNKS_TIMED
+    n_chunks = max(1, min(rest, n_chunks))
+    cuts = [start + rest * k // n_chunks for k in range(n_chunks + 1)]
     ex = None
     try:
         blob = pickle.dumps(sim, protocol=pickle.HIGHEST_PROTOCOL)
         ex = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
                                  initializer=_pool_init, initargs=(blob,))
         futures = [ex.submit(_pool_chunk, a, b) for a, b in zip(cuts, cuts[1:], strict=False)]
-        parts = [f.result() for f in futures]
-    except Exception as e:  # noqa: BLE001  (a broken pool must not fail the run: the iterations run here instead)
+        wait(futures, timeout=None if deadline is None else max(0.0, deadline - _clock()))
+        parts = []
+        for f in futures:
+            if not f.done():
+                break
+            parts.append(f.result())
+    except BaseException:
         if ex is not None:
             ex.shutdown(wait=False, cancel_futures=True)
-        return sim.iterate(0, n_iter), {"workers": 1, "note": _t("worker processes failed ({name}: {e}): every "
-                                                                 "iteration ran in the server process",
-                                                                 name=type(e).__name__, e=e)}
-    ex.shutdown(wait=False)  # every slice is back: the workers exit on their own (waiting costs about a second)
-    out: dict = {"ends": [], "crit": Counter(), "ms": {m: [] for m in sim.mids}, "fired": []}
-    for p in parts:
-        out["ends"] += p["ends"]
-        out["crit"].update(p["crit"])
-        for m in sim.mids:
-            out["ms"][m] += p["ms"][m]
-        out["fired"] += p["fired"]
-    return out, {"workers": workers, "note": None}
+        raise
+    # the workers finish the slice they hold, if any, and exit on their own (waiting costs about a second)
+    ex.shutdown(wait=False, cancel_futures=True)
+    return parts
+
+
+def _risk_iterate(sim: _RiskSim, n_iter: int, workers: int, chosen: bool = True,
+                  deadline: Optional[float] = None) -> tuple[dict, dict]:
+    """(the iterations done, merged in iteration order, {workers, note, calibration_s}). The draws of an iteration
+    do not depend on its slice, so the iterations done are the same for any worker count, and a run the deadline
+    stops gives the first iterations of the same run without a limit.
+    - workers <= 1: every iteration in this process.
+    - workers chosen by the caller (chosen=True): worker processes when iterations x recomputed activities reach
+      RISK_POOL_MIN_WORK.
+    - the default worker count: a calibration slice runs here first (RISK_CALIBRATION_S); worker processes run the
+      rest only when its predicted time in one process is at least twice RISK_WORKER_START_S and the pool
+      (RISK_WORKER_START_S + that time / (workers x RISK_POOL_EFFICIENCY)) should take at most RISK_POOL_GAIN of it.
+    Any failure of the pool runs the rest in this process, with a note."""
+    par: dict = {"workers": 1, "note": None, "calibration_s": None}
+    parts: list = []
+    start, per_iter = 0, None
+    if workers > 1 and not chosen:
+        t0 = _clock()
+        stop_at = t0 + RISK_CALIBRATION_S if deadline is None else min(deadline, t0 + RISK_CALIBRATION_S)
+        parts.append(sim.iterate(0, n_iter, stop_at))
+        start, spent = len(parts[0]["ends"]), _clock() - t0
+        par["calibration_s"] = round(spent, 3) + 0.0
+        rest = n_iter - start
+        if not rest:
+            par["note"] = _t("no worker process: the {n} iterations ran within the calibration slice ({s:.2f} s)",
+                             n=start, s=spent)
+            return _risk_merge(parts, sim.mids), par
+        if deadline is not None and _clock() >= deadline:
+            return _risk_merge(parts, sim.mids), par
+        per_iter = spent / start
+        serial = per_iter * rest
+        pool_s = RISK_WORKER_START_S + serial / (workers * RISK_POOL_EFFICIENCY)
+        if serial < 2 * RISK_WORKER_START_S or pool_s > RISK_POOL_GAIN * serial:
+            par["note"] = _t("no worker process: the other {rest} iterations should take about {serial:.1f} s in "
+                             "this process, too little for {workers} worker processes that take about {start:.0f} s "
+                             "to start", rest=rest, serial=serial, workers=workers, start=RISK_WORKER_START_S)
+            parts.append(sim.iterate(start, n_iter, deadline))
+            return _risk_merge(parts, sim.mids), par
+    elif workers <= 1:
+        return _risk_merge([sim.iterate(0, n_iter, deadline)], sim.mids), par
+    else:
+        work = n_iter * max(1, len(sim.sub))
+        if work < RISK_POOL_MIN_WORK:
+            par["note"] = _t("no worker process: {work:,} activity passes, worker processes start from {min_work:,}",
+                             work=work, min_work=RISK_POOL_MIN_WORK)
+            return _risk_merge([sim.iterate(0, n_iter, deadline)], sim.mids), par
+    try:
+        pooled = _risk_pool(sim, start, n_iter, workers, deadline, per_iter)
+    except Exception as e:  # noqa: BLE001  (a broken pool must not fail the run: the iterations run here instead)
+        par["note"] = _t("worker processes failed ({name}: {e}): every iteration ran in the server process",
+                         name=type(e).__name__, e=e)
+        parts.append(sim.iterate(start, n_iter, deadline))
+        return _risk_merge(parts, sim.mids), par
+    parts += pooled
+    if not any(p["ends"] for p in parts):  # the limit came before any slice was back: one iteration at least
+        parts.append(sim.iterate(start, start + 1))
+    par["workers"] = workers
+    return _risk_merge(parts, sim.mids), par

@@ -35,9 +35,9 @@ def capture(monkeypatch):
     got = {}
     real = engine._risk_iterate
 
-    def spy(sim, n, w):
+    def spy(sim, n, w, **kw):
         got["sim"] = sim
-        return real(sim, n, w)
+        return real(sim, n, w, **kw)
     monkeypatch.setattr(engine, "_risk_iterate", spy)
     return got
 
@@ -61,7 +61,7 @@ def test_no_model_keeps_the_shape(p6):
     r = risk(p6, iterations=100, workers=1)
     assert r["risk_events"] == [] and r["p6_risks"] is None and r["caveat"] == core.RISK_CAVEAT
     assert r["distribution"]["correlations"] == [] and r["distribution"]["counts"]["correlated"] == 0
-    assert r["parallel"] == {"workers_requested": 1, "workers": 1, "note": None}
+    assert r["parallel"] == {"workers_requested": 1, "workers": 1, "note": None, "calibration_s": None}
     d = risk(p6, iterations=100)  # default workers: too small a run for worker processes
     assert d["parallel"]["workers_requested"] == core.RISK_WORKERS_DEFAULT and d["parallel"]["workers"] == 1
     assert without(d, "parallel") == without(r, "parallel")
@@ -75,7 +75,8 @@ def test_worker_processes_give_the_same_output(p6, monkeypatch):
                                                                  "add_days": {"min": 1, "likely": 3, "max": 9}}}])
     one = risk(p6, workers=1, **kw)
     two = risk(p6, workers=2, **kw)
-    assert one["parallel"]["workers"] == 1 and two["parallel"] == {"workers_requested": 2, "workers": 2, "note": None}
+    assert one["parallel"]["workers"] == 1
+    assert two["parallel"] == {"workers_requested": 2, "workers": 2, "note": None, "calibration_s": None}
     assert without(one, "parallel") == without(two, "parallel")
     plain = [risk(p6, iterations=300, seed=5, workers=w) for w in (1, 2)]
     assert plain[1]["parallel"]["workers"] == 2 and without(plain[0], "parallel") == without(plain[1], "parallel")

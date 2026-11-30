@@ -62,6 +62,36 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 ### Changed
 
 - `p6_trend` computes its DCMA figures through the helper `p6_portfolio` uses (`_dcma_score`); results unchanged.
+- `p6_schedule_risk` `time_limit` (seconds for the whole call, default 45, 0 = no limit): when it is reached the run
+  stops after a whole iteration and every figure uses the iterations done (`iterations_done`, with
+  `iterations_requested`; `time_limit_note` says the limit stopped the run and how to raise it). The iterations
+  done are the first iterations of the same run without a limit (same seed, any worker count). Some clients stop a
+  tool call at 60 s; the default run of 1,000 iterations took more than a minute on a large project.
+- `tools/bench.py`: times a fixed list of tool calls on a backup-API copy of a database (default the synthetic
+  demo database built in a temp folder; the maintainer's production database file is refused), and with
+  `--product` given twice runs two checkouts side by side in separate processes and prints a comparison table
+  (`--rounds`, `--only`, `--json`).
+
+### Changed
+
+- `p6_schedule_risk` with the default worker count now times a short calibration slice in the server process
+  first (its iterations count) and starts worker processes only when the rest should take at least twice their
+  start cost in one process and the pool should finish clearly sooner; `parallel` gains `calibration_s` and its
+  note gives the reason. An explicit `workers=` keeps the previous rule. With a time limit the pool works in short
+  slices and keeps only the slices back in an unbroken run from the first one. `parallel` is now the only part of
+  the result that carries timing.
+- `p6_export_dashboard` (and `p6_export_lookahead`) look up each style object and number format once per workbook
+  instead of letting openpyxl hash it on every cell. The workbook is the same (every cell value and style compared
+  on the demo project and on a project of about 3,000 activities); on that project an export takes about 7.1 s
+  instead of 8.3 s (warm, median of 6 runs side by side) and 9.5 s instead of 11.5 s for the first call of a
+  process. Style assignment went from about 7.7 s to 0.9 s of a profiled run; the openpyxl save is now the
+  largest part.
+- `p6_schedule_risk` slices of the worker processes are about 2 s each after a calibration (they keep every worker
+  busy to the end).
+- Tests: `tests/test_credentials.py` runs on an in-memory keyring except one round trip through the real
+  Credential Manager, which runs in the xdist group `credential_store` (with the supervisor test that reads a real
+  token), with names of its own and a short retry on each step: the real store was intermittent under four
+  workers.
 
 ## [3.7.0] - 2026-11-30
 

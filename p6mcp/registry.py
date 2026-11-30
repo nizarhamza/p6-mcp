@@ -580,6 +580,7 @@ class RiskRange(RiskPcts, total=False):
 RiskRanges = Annotated[list[RiskRange], Field(description="Ranges by Activity ID, WBS or activity code value.")]
 RiskIterations = Annotated[int, Field(description="Iterations: clamped to 100..5000, then to the network size cap.")]
 RiskWorkers = Annotated[int, Field(ge=1, description="Worker processes (1 = none); default min(4, CPUs - 1).")]
+RiskTimeLimit = Annotated[float, Field(ge=0, description="Seconds for the whole call (0 = no limit); default 45.")]
 
 
 class RiskCorrelation(TypedDict, total=False):

@@ -52,7 +52,9 @@ def test_zero_width_ranges_reproduce_the_engine(p6):
 
 def test_same_seed_same_output(p6):
     a, b = risk(p6), risk(p6)
-    assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    # parallel alone carries timing (the calibration of the default worker count): everything else is equal
+    same = lambda r: json.dumps({k: v for k, v in r.items() if k != "parallel"}, sort_keys=True)  # noqa: E731
+    assert same(a) == same(b) and a["parallel"]["workers"] == b["parallel"]["workers"]
     assert a["seed"] == 1 and a["iterations"] == 1000 and a["iterations_note"] is None
     c = risk(p6, seed=7)
     assert c["seed"] == 7 and c["finish"] != a["finish"]
