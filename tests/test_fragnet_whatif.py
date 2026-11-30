@@ -12,10 +12,10 @@ float (7 Apr to 20 Apr), Permits 30 days (9 Mar to 20 Apr). Nothing is written."
 import pytest
 
 FRAGNET = [
-    {"op": "add_activity", "task_code": "F100", "task_name": "Change order instruction", "task_type": "TT_Mile",
+    {"op": "add_activity", "task_code": "F100", "task_name": "Change order instruction", "task_type": "start_milestone",
      "constraint": "start_on_or_after", "constraint_date": "2026-03-16"},
     {"op": "add_activity", "task_code": "F110", "task_name": "Redesign foundations", "original_days": 25, "wbs": "CON"},
-    {"op": "add_activity", "task_code": "F120", "task_name": "Redesign approved", "task_type": "TT_FinMile"},
+    {"op": "add_activity", "task_code": "F120", "task_name": "Redesign approved", "task_type": "finish_milestone"},
     {"op": "add_link", "predecessor_code": "A1000", "successor_code": "F100"},
     {"op": "add_link", "predecessor_code": "F100", "successor_code": "F110"},
     {"op": "add_link", "predecessor_code": "F110", "successor_code": "F120"},
@@ -150,7 +150,7 @@ def test_fragnet_validation(p6):
                     "A1030 -> F110 -> F120 -> A1030")
     assert "would close a loop" in refused(
         p6, [{"op": "add_link", "predecessor_code": "A1050", "successor_code": "A1010"}])  # real activities too
-    assert "a milestone has no duration" in refused(p6, [{**act, "task_type": "TT_Mile"}])
+    assert "a milestone has no duration" in refused(p6, [{**act, "task_type": "start_milestone"}])
     assert "task_type must be one of" in refused(p6, [{**act, "task_type": "TT_LOE"}])
     assert "original_days is required" in refused(p6, [{k: v for k, v in act.items() if k != "original_days"}])
     assert "original_days must be 0 or more" in refused(p6, [{**act, "original_days": -1}])

@@ -3,6 +3,7 @@ path. Files are written by each test; the database is the synthetic DEMO-A (data
 A1000 completed milestone, A1010 in progress since 2 Feb 2026, the others not started)."""
 
 import json
+import sys
 from datetime import datetime
 
 import pytest
@@ -67,7 +68,7 @@ def test_csv_auto_match_dry_run_then_apply(p6, tmp_path):
     assert p6.hash() == before  # a dry run writes nothing
     assert dry["mapping_source"] == "auto" and dry["mapping"] == {
         "task_code": "Activity ID", "actual_start": "Actual Start", "actual_finish": "Actual Finish",
-        "remaining_duration_days": "Remaining Duration", "physical_pct": "Physical % Complete"}
+        "remaining_days": "Remaining Duration", "physical_pct": "Physical % Complete"}
     assert dry["file"] == {"name": "update.csv", "kind": "csv", "header_row": 1, "encoding": "utf-8",
                            "delimiter": ","}
     assert dry["counts"] == {"rows": 4, "to_update": 3, "unchanged": 1, "skipped": 0}
@@ -79,7 +80,7 @@ def test_csv_auto_match_dry_run_then_apply(p6, tmp_path):
     assert [(x["row"], x["task_code"], x["ok"]) for x in dry["items"]] == [
         (2, "A1010", True), (3, "A1020", True), (5, "A1060", True)]
     assert dry["items"][1]["item"] == {"task_code": "A1020", "actual_start": "2026-02-23",
-                                       "remaining_duration_days": 12.0, "physical_pct": 20.0}
+                                       "remaining_days": 12.0, "physical_pct": 20.0}
     res = p6.call("p6_import_progress", project="DEMO-A", path=path, dry_run=False,
                   confirmation_token=dry["confirmation_token"])
     assert res["applied"] and res["edit_log"]["entries"] == 3 and "F9" in res["next"]
@@ -108,13 +109,13 @@ def test_xlsx_in_the_layout_of_p6s_export(p6, tmp_path):
                                 ("TASK", rows, {"E3": "0%"})])
     dry = p6.call("p6_import_progress", project="DEMO-A", path=path)
     assert dry["file"] == {"name": "update.xlsx", "kind": "xlsx", "header_row": 2, "sheet": "TASK"}
-    assert dry["mapping"]["remaining_duration_days"] == "Remaining Duration(d)"
+    assert dry["mapping"]["remaining_days"] == "Remaining Duration(d)"
     assert [(u["column"], u["field"], u["values"]) for u in dry["unsupported"]] == [
         ("Duration % Complete", "duration_pct", 1), ("Suspend Date", "suspend_date", 1)]
     assert "Remaining Duration" in dry["unsupported"][0]["reason"]
     items = {x["task_code"]: x for x in dry["items"]}
     assert items["A1020"]["item"] == {"task_code": "A1020", "actual_start": "2026-02-24",
-                                      "remaining_duration_days": 10.0, "physical_pct": 25.0}
+                                      "remaining_days": 10.0, "physical_pct": 25.0}
     assert dry["skipped"] == [{"row": 4, "task_code": "1040", "reason": "unknown activity '1040' in this project"}]
     assert items["A1030"]["item"]["actual_start"] == "2026-02-25"
     with pytest.raises(ValueError, match="Sheet 'Nope' not found"):
@@ -131,7 +132,7 @@ def test_explicit_mapping_is_remembered_per_project(p6, tmp_path, local_data, pr
     dry = p6.call("p6_import_progress", project="DEMO-A", path=path, mapping=mapping)
     assert dry["mapping_source"] == "given" and dry["file"]["delimiter"] == ";" and dry["date_order"] == "day_first"
     assert dry["mapping"] == {"task_code": "Code", "actual_start": "Started", "actual_finish": None,
-                              "remaining_duration_days": "Days left", "physical_pct": "Done %"}
+                              "remaining_days": "Days left", "physical_pct": "Done %"}
     res = p6.call("p6_import_progress", project="DEMO-A", path=path, mapping=mapping, dry_run=False,
                   confirmation_token=dry["confirmation_token"])
     assert res["applied"] and res["mapping_saved"] is True
@@ -141,7 +142,7 @@ def test_explicit_mapping_is_remembered_per_project(p6, tmp_path, local_data, pr
     nxt = csv_file(tmp_path, "Days left;Code;Done %;Started\n10;A1020;30;\n", name="next.csv")
     dry = p6.call("p6_import_progress", project="DEMO-A", path=nxt)
     assert dry["mapping_source"] == "remembered" and dry["items"][0]["item"] == {
-        "task_code": "A1020", "remaining_duration_days": 10.0, "physical_pct": 30.0}
+        "task_code": "A1020", "remaining_days": 10.0, "physical_pct": 30.0}
     # columns that differ: the remembered mapping is not used
     other = csv_file(tmp_path, "Activity ID,Physical % Complete\nA1020,40\n", name="other.csv")
     assert p6.call("p6_import_progress", project="DEMO-A", path=other)["mapping_source"] == "auto"
@@ -157,7 +158,7 @@ def test_french_headers_cp1252_semicolons_and_decimal_commas(p6, tmp_path):
     assert dry["file"]["encoding"] == "cp1252" and dry["file"]["delimiter"] == ";"
     assert dry["mapping"]["task_code"] == "ID activité" and dry["date_order"] == "day_first"
     assert dry["items"][0]["item"] == {"task_code": "A1020", "actual_start": "2026-02-25",
-                                       "remaining_duration_days": 12.5, "physical_pct": 15.0}
+                                       "remaining_days": 12.5, "physical_pct": 15.0}
     bom = csv_file(tmp_path, "Activity ID\tPhysical % Complete\nA1020\t5\n", name="tab.txt", encoding="utf-8-sig")
     dry = p6.call("p6_import_progress", project="DEMO-A", path=bom)
     assert dry["file"]["encoding"] == "utf-8-sig" and dry["file"]["delimiter"] == "tab"
@@ -286,3 +287,12 @@ def test_date_cells(cell, out, progress):
 def test_cells_that_are_not_dates(cell, progress):
     with pytest.raises(progress._CellError):
         progress._date_cell(cell)
+
+
+def test_the_3_8_0_field_name_is_refused_in_a_mapping_and_read_in_a_remembered_one(p6, tmp_path, monkeypatch):
+    progress = sys.modules["p6mcp.tools.progress"]
+    with pytest.raises(ValueError, match="mapping.remaining_duration_days was renamed mapping.remaining_days in 4.0"):
+        progress._given({"task_code": "Code", "remaining_duration_days": "Days left"})
+    monkeypatch.setattr(progress, "_load_mappings", lambda: {"DEMO-A": {"mapping": {
+        "task_code": "Code", "remaining_duration_days": "Days left"}}})
+    assert progress._remembered("DEMO-A") == {"task_code": "Code", "remaining_days": "Days left"}

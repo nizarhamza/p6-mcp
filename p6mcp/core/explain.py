@@ -10,10 +10,10 @@ from datetime import datetime, timedelta
 from typing import Callable, Mapping, Optional, get_args
 
 from p6mcp.core.constants import (
-    ACT_LINKS_CAP, CSTR_FINISH, _cstr_label, CSTR_TYPES, HARD_CSTR_SET, HPD_SQL, REL_TYPES_REV,
+    ACT_LINKS_CAP, ACT_TYPES, CSTR_FINISH, _cstr_label, CSTR_TYPES, HARD_CSTR_SET, HPD_SQL, REL_TYPES_REV,
 )
 from p6mcp.registry import FragnetType, WhatIfOp
-from p6mcp.core.db import _alive, _baseline_pid, _cols, _connect, _days, _db_dt, _fmt_dt, _num
+from p6mcp.core.db import _alive, _baseline_pid, _cols, _connect, _days, _db_dt, _fmt_dt, _name_arg, _num
 from p6mcp.core.calendar import _resolve_dt, _week_text
 from p6mcp.core.wbs_codes import _name_sep, _wbs_tree
 from p6mcp.core.editlog import _edit_state, _log_entries, _undone_fn
@@ -783,9 +783,7 @@ def _fragnet_add(cpm: _Cpm, e: Mapping, rec: Callable) -> str:
     name = e.get("task_name")
     if not isinstance(name, str) or not name.strip():
         raise ValueError(_t("task_name is required"))
-    ty = e.get("task_type") or "TT_Task"
-    if ty not in FRAGNET_TYPES:
-        raise ValueError(_t("task_type must be one of {FRAGNET_TYPES}", FRAGNET_TYPES=list(FRAGNET_TYPES)))
+    ty = ACT_TYPES[_name_arg("task_type", e.get("task_type") or "task", {k: ACT_TYPES[k] for k in FRAGNET_TYPES})]
     for k in ("remaining_days", "add_remaining_days"):
         if e.get(k) is not None:
             raise ValueError(_t("add_activity takes original_days, not {key} (a fragnet activity is not started)", key=k))

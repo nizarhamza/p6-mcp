@@ -801,9 +801,9 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     plan = bl.get("planned_units_pct_at_data_date")
     td = cv["to_date"] if cv else None
     sv = 100 * td["variance"] / td["baseline_planned"] if td and td["baseline_planned"] else None
-    thr_h = cr.get("threshold_h")
-    crit_sub = ("On the longest path (project setting)" if thr_h is None
-                else f"Total float <= {thr_h / (rd['hpd'] or 8):g} d (project setting)")
+    thr_d = cr.get("threshold_d")
+    crit_sub = ("On the longest path (project setting)" if thr_d is None
+                else f"Total float <= {thr_d:g} d (project setting)")
     bfin, vb, rem = rd["bl_finish"], kpi["vs_baseline_d"], kpi["remaining_d"]
     n_late = sum(1 for m in ms_open if m["variance_d"] > 0)
     cards = [

@@ -35,6 +35,7 @@ from typing import Any, Optional
 from p6mcp import config as _config
 from p6mcp.core.constants import HPD_SQL
 from p6mcp.registry import DateOrder, ProgressMapping, ProjectId, _tool
+from p6mcp import deprecations as _dep
 from p6mcp.core.db import _alive, _db_dt, _project_id
 from p6mcp.core.writes import MAX_BATCH, _act_update, _batch, _batch_commit, _write_session
 from p6mcp.messages import _join, _t
@@ -47,9 +48,9 @@ HEADER_SCAN = 15  # rows searched for the header row
 SKIPPED_SHOWN = 200  # skipped rows listed in the result (all are counted)
 MAPPINGS_FILE = "progress_mappings.json"
 
-FIELDS = ("task_code", "actual_start", "actual_finish", "remaining_duration_days", "physical_pct")
+FIELDS = ("task_code", "actual_start", "actual_finish", "remaining_days", "physical_pct")
 LABELS = {"task_code": "Activity ID", "actual_start": "Actual Start", "actual_finish": "Actual Finish",
-          "remaining_duration_days": "Remaining Duration", "physical_pct": "Physical % Complete"}
+          "remaining_days": "Remaining Duration", "physical_pct": "Physical % Complete"}
 DATE_FIELDS = ("actual_start", "actual_finish")
 # Header names per field, in priority order (the first one present wins). English, P6's column titles and field
 # names, French.
@@ -63,8 +64,9 @@ ALIASES: dict[str, tuple[str, ...]] = {
     "actual_finish": ("Actual Finish", "Actual Finish Date", "Actual End", "Actual End Date", "Act Finish",
                       "Act End", "Finish Actual", "act_end_date", "Fin réelle", "Date de fin réelle",
                       "Fin effective", "Date de fin effective"),
-    "remaining_duration_days": ("Remaining Duration", "Rem Duration", "Remaining Dur", "Rem Dur", "Remaining Days",
-                                "Days Remaining", "Durée restante", "Durée rest", "Jours restants"),
+    "remaining_days": ("Remaining Duration", "Rem Duration", "Remaining Dur", "Rem Dur", "Remaining Days",
+                       "Days Remaining", "Durée restante", "Durée rest", "Jours restants",
+                       "remaining_duration_days"),  # the 3.8.0 field name, as a column header
     "physical_pct": ("Physical % Complete", "Physical Percent Complete", "Physical Pct Complete", "Physical %",
                      "% Physical", "Physical Complete", "phys_complete_pct", "% physique", "% physique achevé",
                      "% achevé physique", "Pourcentage physique", "% Complete", "Percent Complete", "Pct Complete",
@@ -259,13 +261,19 @@ def _given(mapping: Any) -> dict:
     for k, v in mapping.items():
         if v is not None and not isinstance(v, str):
             raise ValueError(_t("mapping: the column of {key!r} must be its header text, or null", key=k))
+        if k == "remaining_duration_days":  # the 3.8.0 field name
+            raise ValueError(_t(_dep.RENAMED_REMOVED, old="mapping.remaining_duration_days",
+                                new="mapping.remaining_days"))
         out[_field_of(k)] = None if _blank(v) else v
     return out
 
 
 def _remembered(project: str) -> Optional[dict]:
     m = _load_mappings().get(project)
-    return m.get("mapping") if isinstance(m, dict) and isinstance(m.get("mapping"), dict) else None
+    if not (isinstance(m, dict) and isinstance(m.get("mapping"), dict)):
+        return None
+    # a mapping remembered by 3.8.0 names the remaining duration field remaining_duration_days
+    return {("remaining_days" if k == "remaining_duration_days" else k): v for k, v in m["mapping"].items()}
 
 
 def _header_row(rows: list, keys: set) -> int:
@@ -582,7 +590,7 @@ def _entries(recs: list, acts: dict, allow_after: bool) -> tuple[list, list, lis
             continue
         start, finish = vals.get("actual_start"), vals.get("actual_finish")
         done = a["status_code"] == "TK_Complete" or bool(finish)
-        rem = vals.get("remaining_duration_days")
+        rem = vals.get("remaining_days")
         if rem is not None and rem > 0 and done:
             skipped.append(_skip(rec, code, _t("completed activity with a remaining duration of {rem:g} d",
                                                rem=rem)))
@@ -601,9 +609,9 @@ def _entries(recs: list, acts: dict, allow_after: bool) -> tuple[list, list, lis
         if finish and _same_day(finish, a["act_end_date"]):
             del vals["actual_finish"]
         if rem is not None and (done or a["task_type"] in ("TT_Mile", "TT_FinMile")) and rem == 0:
-            del vals["remaining_duration_days"]  # P6 keeps 0 there anyway
+            del vals["remaining_days"]  # P6 keeps 0 there anyway
         elif rem is not None and abs((a["remain_drtn_hr_cnt"] or 0) / hpd - rem) < 0.005:
-            del vals["remaining_duration_days"]
+            del vals["remaining_days"]
         pct = vals.get("physical_pct")
         if pct is not None and abs(float(a["phys_complete_pct"] or 0) - pct) < 0.005:
             del vals["physical_pct"]
@@ -665,7 +673,7 @@ def p6_import_progress(project: ProjectId, path: str, mapping: Optional[Progress
     matched from their headers (English, P6's column titles, French): Activity ID (cells 'A1010 - Name' too),
     Actual Start, Actual Finish, Remaining Duration (days of the activity calendar), Physical % Complete (or
     % Complete). mapping={field or P6 title: header} overrides (fields task_code, actual_start, actual_finish,
-    remaining_duration_days, physical_pct; null leaves one out); a given mapping is remembered for the project once
+    remaining_days, physical_pct; null leaves one out); a given mapping is remembered for the project once
     the import is applied, and reused when the headers match (mapping_source says given / remembered / auto).
     sheet: Excel sheet (default the first with an Activity ID column). Dates: ISO, Excel dates or serials,
     31/12/2026 or 12/31/2026 (the order comes from the whole file; ambiguous: pass date_order), 31-Dec-26 (P6's

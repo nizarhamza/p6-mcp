@@ -47,12 +47,6 @@ def demo(p6, demo_db):
     p6.set(trusted_schemas=[fingerprint(p6.db)])
     return p6
 
-RENAMED = "{old} is renamed {new} in 4.0, where {old} stops working: use {new}."
-
-
-def renamed(old: str, new: str) -> str:
-    return RENAMED.format(old=old, new=new)
-
 
 def sdk_error(server, tool: str, args: dict) -> str:
     """The message of the error a client gets for this call through the SDK."""
@@ -117,83 +111,122 @@ def test_an_unknown_tool_still_gets_the_sdk_answer(server, p6):
     assert "Unknown tool" in sdk_error(server, "p6_nope", {})
 
 
-# ----------------------------------------------------------------- B3: one argument vocabulary
+# ----------------------------------------------------------------- B3: one argument vocabulary, old names refused
 
-def _strip(res: dict) -> dict:
-    return {k: v for k, v in res.items() if k not in ("deprecations", "confirmation_token")}
+def gone(old: str, new: str) -> str:
+    return f"{old} was renamed {new} in 4.0: use {new}."
 
 
-def test_link_items_take_other_project_and_rel_type(p6):
+def test_link_items_take_other_project_and_rel_type_only(p6):
     new = p6.call("p6_add_relationships", project="DEMO-A",
                   items=[{"predecessor_code": "A1010", "successor_code": "A1050", "rel_type": "SS",
                           "other_project": "DEMO-A"}])
+    assert not new.get("would_refuse") and "deprecations" not in new
     old = p6.call("p6_add_relationships", project="DEMO-A",
                   items=[{"predecessor_code": "A1010", "successor_code": "A1050", "rel_type": "SS",
                           "predecessor_project": "DEMO-A"}])
-    assert "deprecations" not in new and old["deprecations"] == [
-        renamed("items[].predecessor_project", "items[].other_project")]
-    assert _strip(new)["would_do"] == _strip(old)["would_do"]
-    both = p6.call("p6_add_relationships", project="DEMO-A",
-                   items=[{"predecessor_code": "A1010", "successor_code": "A1050", "other_project": "DEMO-A",
-                           "predecessor_project": "DEMO-B"}])
-    assert both["would_refuse"] and "differ: give items[].other_project only" in both["items"][0]["error"]
+    assert old["would_refuse"] and "confirmation_token" not in old
+    assert gone("items[].predecessor_project", "items[].other_project") in old["items"][0]["error"]
     old = p6.call("p6_delete_relationships", project="DEMO-A",
                   pairs=[{"predecessor_code": "A1010", "successor_code": "A1020", "type": "FS"}])
-    new = p6.call("p6_delete_relationships", project="DEMO-A",
-                  pairs=[{"predecessor_code": "A1010", "successor_code": "A1020", "rel_type": "FS"}])
-    assert old["deprecations"] == [renamed("pairs[].type", "pairs[].rel_type")] and "deprecations" not in new
-    assert old["would_do"] == new["would_do"]
+    assert old["would_refuse"] and gone("pairs[].type", "pairs[].rel_type") in old["items"][0]["error"]
 
 
-def test_activity_items_take_original_and_remaining_days(p6):
+def test_activity_items_take_original_and_remaining_days_only(p6):
     new = p6.call("p6_update_activities", project="DEMO-A",
                   items=[{"task_code": "A1020", "original_days": 12, "remaining_days": 11}])
-    old = p6.call("p6_update_activities", project="DEMO-A",
-                  items=[{"task_code": "A1020", "original_duration_days": 12, "remaining_duration_days": 11}])
-    assert "deprecations" not in new and new["would_do"] == old["would_do"]
-    assert old["deprecations"] == [renamed("items[].original_duration_days", "items[].original_days"),
-                                   renamed("items[].remaining_duration_days", "items[].remaining_days")]
-    same = p6.call("p6_update_activities", project="DEMO-A",
-                   items=[{"task_code": "A1020", "original_days": 12, "original_duration_days": 12}])
-    assert not same.get("would_refuse")
-    both = p6.call("p6_update_activities", project="DEMO-A",
-                   items=[{"task_code": "A1020", "original_days": 12, "original_duration_days": 13}])
-    assert both["would_refuse"] and "original_days and items[].original_duration_days" in both["items"][0]["error"]
+    assert not new.get("would_refuse")
+    for key, name in (("original_duration_days", "original_days"), ("remaining_duration_days", "remaining_days")):
+        old = p6.call("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", key: 12}])
+        assert old["would_refuse"] and gone(f"items[].{key}", f"items[].{name}") in old["items"][0]["error"]
 
 
-def test_new_activities_take_the_4_0_keys(p6):
+def test_new_activities_take_the_4_0_keys_only(p6):
     item = {"task_code": "N1", "task_name": "New", "original_days": 2,
             "predecessors": [{"task_code": "A1010", "rel_type": "SS", "lag_days": 1}]}
-    old_item = {"task_code": "N1", "task_name": "New", "original_duration_days": 2,
-                "predecessors": [{"task_code": "A1010", "type": "SS", "lag_days": 1}]}
-    new, old = (p6.call("p6_add_activities", project="DEMO-A", items=[i]) for i in (item, old_item))
-    assert "deprecations" not in new and new["would_do"] == old["would_do"]
-    assert old["deprecations"] == [renamed("items[].original_duration_days", "items[].original_days"),
-                                   renamed("items[].predecessors[].type", "items[].predecessors[].rel_type")]
+    assert not p6.call("p6_add_activities", project="DEMO-A", items=[item]).get("would_refuse")
+    olds = (({"task_code": "N1", "task_name": "New", "original_duration_days": 2},
+             gone("items[].original_duration_days", "items[].original_days")),
+            ({**item, "predecessors": [{"task_code": "A1010", "type": "SS"}]},
+             gone("items[].predecessors[].type", "items[].predecessors[].rel_type")))
+    for old_item, why in olds:
+        try:
+            res = p6.call("p6_add_activities", project="DEMO-A", items=[old_item])
+        except ValueError as e:
+            assert why in str(e)
+        else:
+            assert res["would_refuse"] and why in json.dumps(res, ensure_ascii=False)
 
 
-def test_driving_path_takes_activity(p6):
+def test_driving_path_takes_activity_only(p6):
     new = p6.call("p6_driving_path", project="DEMO-A", activity="A1060")
-    old = p6.call("p6_driving_path", project="DEMO-A", target="A1060")
-    assert "deprecations" not in new and old.pop("deprecations") == [renamed("target", "activity")]
-    assert old == new
-    same = p6.call("p6_driving_path", project="DEMO-A", activity="A1060", target="A1060")
-    assert same.pop("deprecations") == [renamed("target", "activity")] and same == new
+    assert "deprecations" not in new
     assert p6.s.REGISTERED["p6_driving_path"]("DEMO-A", "A1060") == new  # positional: the second one is activity
-    with pytest.raises(ValueError, match="give activity only"):
-        p6.call("p6_driving_path", project="DEMO-A", activity="A1060", target="A1050")
+    with pytest.raises(ValueError, match="target was renamed activity in 4.0: use activity"):
+        p6.call("p6_driving_path", project="DEMO-A", target="A1060")
     with pytest.raises(ValueError, match="activity is required"):
         p6.call("p6_driving_path", project="DEMO-A")
 
 
-# ----------------------------------------------------------------- B6: paging and the baseline choice
+def test_status_and_fragnet_type_take_names(p6):
+    res = p6.call("p6_query_activities", project="DEMO-A", status="in_progress")
+    assert res["total"] == 1 and {r["status_code"] for r in res["rows"]} == {"TK_Active"}  # codes out
+    with pytest.raises(ValueError, match='status takes names in 4.0: use status="in_progress" for TK_Active'):
+        p6.call("p6_query_activities", project="DEMO-A", status="TK_Active")
+    edit = {"op": "add_activity", "task_code": "F1", "task_name": "Gate", "task_type": "start_milestone"}
+    assert "F1 (TT_Mile" in json.dumps(p6.call("p6_schedule_whatif", project="DEMO-A", edits=[edit]))
+    with pytest.raises(ValueError, match='task_type takes names in 4.0: use task_type="finish_milestone"'):
+        p6.call("p6_schedule_whatif", project="DEMO-A", edits=[{**edit, "task_type": "TT_FinMile"}])
 
-def test_compare_projects_takes_baseline_dates(demo):
+
+# ----------------------------------------------------------------- B4: days by default, hours with explain=True
+
+HOUR_TOOLS = [
+    ("p6_get_activity", {"task_code": "A1020"}, ("lag_h",)),
+    ("p6_get_relationships", {"task_code": "A1020"}, ("lag_h",)),
+    ("p6_critical_path", {}, ("threshold_h",)),
+    ("p6_project_summary", {}, ("threshold_h",)),
+    ("p6_driving_path", {"activity": "A1060"}, ("gap_h", "tolerance_h")),
+    ("p6_float_origin", {"task_code": "A1020"}, ("tolerance_h",)),
+]
+
+
+def _keys(obj) -> set:
+    if isinstance(obj, dict):
+        return set(obj) | {k for v in obj.values() for k in _keys(v)}
+    if isinstance(obj, list):
+        return {k for v in obj for k in _keys(v)}
+    return set()
+
+
+@pytest.mark.parametrize("tool,kw,hours", HOUR_TOOLS)
+def test_hour_fields_only_with_explain(p6, tool, kw, hours):
+    days = _keys(p6.call(tool, project="DEMO-A", **kw))
+    both = _keys(p6.call(tool, project="DEMO-A", explain=True, **kw))
+    assert not days & set(hours) and set(hours) <= both
+    assert {h[:-2] + "_d" for h in hours} <= days  # each hour field has its day field by default
+
+
+def test_threshold_and_tolerance_in_days(p6):
+    con = sqlite3.connect(p6.db)
+    con.execute("UPDATE PROJECT SET critical_path_type = 'CT_TotFloat', critical_drtn_hr_cnt = 16 "
+                "WHERE proj_short_name = 'DEMO-A'")
+    con.commit()
+    con.close()
+    cp = p6.call("p6_critical_path", project="DEMO-A", explain=True)
+    assert cp["threshold_h"] == 16 and cp["threshold_d"] == 2
+    assert p6.call("p6_project_summary", project="DEMO-A")["critical"]["threshold_d"] == 2
+    assert p6.call("p6_driving_path", project="DEMO-A", activity="A1060")["tolerance_d"] == round(5 / 60 / 8, 4)
+
+
+# ----------------------------------------------------------------- B6: paging, defaults, baseline choice, timestamps
+
+def test_compare_projects_takes_baseline_dates_only(demo):
     new = demo.call("p6_compare_projects", project=UPD, other=PREV, baseline_dates="planned")
-    old = demo.call("p6_compare_projects", project=UPD, other=PREV, dates="planned")
-    assert "deprecations" not in new and old.pop("deprecations") == [renamed("dates", "baseline_dates")]
-    assert old == new and new["dates"] == "planned"
-    assert "deprecations" not in demo.call("p6_compare_projects", project=UPD, other=PREV)
+    assert "deprecations" not in new and new["dates"] == "planned"
+    assert demo.call("p6_compare_projects", project=UPD, other=PREV)["dates"] == "current"
+    with pytest.raises(ValueError, match="dates was renamed baseline_dates in 4.0"):
+        demo.call("p6_compare_projects", project=UPD, other=PREV, dates="planned")
 
 
 @pytest.mark.parametrize("tool,kw,lists", [
@@ -202,17 +235,32 @@ def test_compare_projects_takes_baseline_dates(demo):
     ("p6_float_analysis", {}, lambda r: [b["tf_sample"] for b in r["buckets"]]),
     ("p6_update_integrity", {"other": PREV}, lambda r: [f["sample"] for f in r["flags"].values()]),
 ])
-def test_samples_take_offset_and_limit(demo, tool, kw, lists):
-    base = demo.call(tool, project=UPD, **kw)
-    assert "deprecations" not in base
-    old = demo.call(tool, project=UPD, sample_size=2, **kw)
+def test_samples_take_offset_and_limit_only(demo, tool, kw, lists):
     new = demo.call(tool, project=UPD, limit=2, **kw)
-    assert old.pop("deprecations") == [renamed("sample_size", "limit")] and old == new
-    assert all(len(x) <= 2 for x in lists(new))
+    assert "deprecations" not in new and all(len(x) <= 2 for x in lists(new))
     skip = demo.call(tool, project=UPD, offset=1, limit=2, **kw)
     assert [x[:1] for x in lists(skip)] == [x[1:2] for x in lists(new)]
-    with pytest.raises(ValueError, match="give limit only"):
-        demo.call(tool, project=UPD, sample_size=2, limit=3, **kw)
+    with pytest.raises(ValueError, match="sample_size was renamed limit in 4.0: use limit"):
+        demo.call(tool, project=UPD, sample_size=2, **kw)
+
+
+def test_group_summary_leaves_completed_out_by_default(p6):
+    default = p6.call("p6_group_summary", project="DEMO-A")
+    every = p6.call("p6_group_summary", project="DEMO-A", include_completed=True)
+    assert "TK_Complete" not in {r["group"] for r in default["rows"]}
+    assert every["totals"]["activities"] == default["totals"]["activities"] + 1
+
+
+def test_server_timestamps_are_iso_with_t(p6):
+    p6.apply("p6_update_activities", project="DEMO-A", items=[{"task_code": "A1020", "task_name": "Stamped"}])
+    rows = p6.call("p6_edit_log", limit=5)["rows"]
+    assert rows and all(r["ts"][10] == "T" for r in rows)
+    backups = p6.call("p6_list_backups")["rows"]
+    assert backups and all(b["taken_at"][10] == "T" for b in backups)
+    act = p6.call("p6_get_activity", project="DEMO-A", task_code="A1020")
+    assert act["early_start_date"][10] == " "  # P6's own dates keep P6's form
+    edited = p6.call("p6_project_summary", project="DEMO-A")["schedule_state"]["edited_since_last_schedule"]
+    assert edited is None or edited["at"][10] == "T"
 
 
 # ----------------------------------------------------------------- B7: health check comparison
@@ -330,7 +378,7 @@ def _schemas(server) -> dict:
             for t in asyncio.run(server.mcp.list_tools())}
 
 
-def test_schemas_teach_the_4_0_names_and_keep_the_old_ones_working(server, p6):
+def test_schemas_teach_the_4_0_names_and_the_old_ones_get_the_refusal(server, p6):
     s = _schemas(server)
     for name, props in ((n, sc.get("properties", {})) for n, sc in s.items()):
         for old, new in sys.modules["p6mcp.registry"].HIDDEN_OLD.items():
@@ -340,15 +388,14 @@ def test_schemas_teach_the_4_0_names_and_keep_the_old_ones_working(server, p6):
     assert "baseline_dates" in s["p6_compare_projects"]["properties"]
     link = s["p6_add_relationships"]["$defs"]["LinkNew"]["properties"]
     assert "other_project" in link and "predecessor_project" not in link
-    # the SDK still passes the hidden argument and the old item keys to the tool
-    res = asyncio.run(server.mcp.call_tool("p6_driving_path", {"project": "DEMO-A", "target": "A1060"}))
-    body = json.loads(res.content[0].text)
-    assert body["deprecations"] == [renamed("target", "activity")]
+    # the SDK still passes the hidden argument and the old item keys to the tool, which refuses them by name
+    assert sdk_error(server, "p6_driving_path", {"project": "DEMO-A", "target": "A1060"}).endswith(
+        "target was renamed activity in 4.0: use activity.")
     res = asyncio.run(server.mcp.call_tool("p6_update_activities", {
         "project": "DEMO-A", "items": [{"task_code": "A1020", "original_duration_days": 3}]}))
     body = json.loads(res.content[0].text)
-    assert body["deprecations"] == [renamed("items[].original_duration_days", "items[].original_days")]
-    assert "orig dur" in body["would_do"][1] or "3" in json.dumps(body["would_do"])
+    assert body["would_refuse"] and gone("items[].original_duration_days", "items[].original_days") in json.dumps(
+        body["items"])
 
 
 def test_calls_without_old_forms_have_no_deprecations(p6):
@@ -362,11 +409,14 @@ def test_calls_without_old_forms_have_no_deprecations(p6):
 
 
 def test_rename_helpers():
-    with pytest.raises(ValueError, match="give new only"):
-        deprecations.pick("new", 1, "old", 2)
-    assert deprecations.pick("new", None, "old", None, 5) == 5
+    for new in (None, 2):
+        with pytest.raises(ValueError, match="old was renamed new in 4.0: use new."):
+            deprecations.pick("new", new, "old", 2)
+    assert deprecations.pick("new", None, "old", None, 5) == 5 and deprecations.pick("new", 3, "old", None, 5) == 3
     assert deprecations.rename_item("x", {"a": "b"}) == "x"
     assert deprecations.rename_item({"b": 1}, {"a": "b"}) == {"b": 1}
+    with pytest.raises(ValueError, match=r"items\[\]\.a was renamed items\[\]\.b in 4.0"):
+        deprecations.rename_item({"a": 1}, {"a": "b"}, "items[].")
     assert deprecations.collecting(lambda: {"x": 1}) == {"x": 1}
 
     def old_form():

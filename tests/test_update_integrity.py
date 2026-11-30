@@ -93,7 +93,7 @@ def test_reverse_page_and_refusals(demo):
     assert back["summary"]["duration_cut"] == 0  # longer durations are no cut
     page = integrity(demo, flag="negative_float_cleared_by_constraint", limit=4)
     assert (page["total"], page["returned"], page["next_offset"], page["result"]["count"]) == (6, 4, 4, 6)
-    assert integrity(demo, sample_size=1)["flags"]["negative_float_cleared_by_constraint"]["sample"] == page["rows"][:1]
+    assert integrity(demo, limit=1)["flags"]["negative_float_cleared_by_constraint"]["sample"] == page["rows"][:1]
     for kw, msg in (({"other": make_demo.PROJ}, "another project"), ({"flag": "nope"}, "flag must be"),
                     ({"near_critical_days": -1}, "0 or more"), ({"other": "NOPE"}, "not found")):
         with pytest.raises(Exception, match=msg):

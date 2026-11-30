@@ -67,17 +67,22 @@ stay outside this repository.
   inspect, EPPM, shop), plus `REVIEW_FILE_TOOLS` (dashboard and look-ahead exports); a new read tool joins it unless
   left out), `PROFILES` = `config.TOOL_PROFILES` (basic, review, full; global, not per client), `listed()` (tool
   list fixed at startup), `refusal()` / `write_refusal()` (checked on every call).
-- `p6mcp/deprecations.py` (3.8.0, the bridge to 4.0; plan `MCP_P6\PLAN_4.0.md` B1 to B8): a call that uses a form
-  4.0 removes gets `deprecations` (list of `_t` messages) in its result, only then (every other result byte
-  identical). `collecting` (in `registry._gated` and the `_tool` wrapper; the outermost call attaches the list to a
-  dict result), `note`, `pick(new_name, new, old_name, old, default)` for a renamed argument (both given and
-  different: ValueError), `rename_item(item, {old: new}, where)` for renamed item keys (the code reads the 4.0
-  names: link items `rel_type` / `other_project`, activity items `original_days` / `remaining_days`, new activity
-  links `rel_type` / `other_project`). Item TypedDicts declare the 4.0 keys only, with
-  `__pydantic_config__ = OLD_KEYS_PASS` (extra allowed) so the SDK passes the old keys through instead of
-  dropping them. `registry.HIDDEN_OLD` (old -> new argument names, `confirm` included) are left out of the
-  published schema by `_slim_schema` when the tool has the new name. Notices: `RENAMED` / `CONFLICT` (B3, B6),
-  `HC_COMPARE` (B7). 4.0 refusals (one release, then the code goes): B1 `CONFIRM_REMOVED` (`_gated` refuses a
+- `p6mcp/deprecations.py` (plan `MCP_P6\PLAN_4.0.md` B1 to B8): the 4.0 refusals of removed forms and the 3.8.0
+  notices still in force. Notices: `collecting` (in `registry._gated` and the `_tool` wrapper; the outermost call
+  attaches `deprecations` to a dict result), `note`; only `HC_COMPARE` (B7) is left. B3 renames: `pick(new_name, new,
+  old_name, old, default)` for an argument and `rename_item(item, {old: new}, where)` for item keys refuse the old
+  name with `RENAMED_REMOVED` (the code reads the 4.0 names: link items `rel_type` / `other_project`, activity items
+  `original_days` / `remaining_days`, new activity links `rel_type` / `other_project`). Item TypedDicts declare the
+  4.0 keys only, with `__pydantic_config__ = OLD_KEYS_PASS` (extra allowed) so the SDK passes the old keys through to
+  the refusal instead of dropping them; `registry.HIDDEN_OLD` (old -> new argument names still in the signatures:
+  confirm, target, sample_size, dates) are left out of the published schema by `_slim_schema`. Names in, codes out:
+  `db._name_arg(name, value, names)` (a P6 code is refused with its name), `constants.STATUSES` (query status),
+  `constants.ACT_TYPES` (fragnet `task_type`, `registry.FragnetType`). B4: `db.HOUR_KEYS` / `db._hours_out(res,
+  explain)` strip the hour fields of a tool result unless explain (call it on the tool's return, never inside shared
+  builders: the edit log and internal callers keep the hours); `db._project_hpd`. B6: `registry.TS_KEYS` /
+  `_iso_ts` turn server timestamps into ISO with T in the outermost `_tool` wrapper only (stored logs, backups and
+  nested tool calls keep the space form, compared as text; the value must look like a timestamp, so `since` holding a
+  Project ID is untouched). 4.0 refusals (one release, then the code goes): B1 `CONFIRM_REMOVED` (`_gated` refuses a
   client `confirm`, which stays in the published signature as `Optional[RemovedConfirm] = None` and out of the schema,
   so the SDK hands it over instead of dropping it; the tool functions keep `confirm` as their internal apply flag, set
   by the gate, and direct calls in tests still pass `confirm=True`); B2 `REMOVED_TOOLS` (removed name -> (batch tool,

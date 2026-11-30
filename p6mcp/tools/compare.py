@@ -13,7 +13,7 @@ from p6mcp.registry import (
     SampleSize, _tool,
 )
 from p6mcp.core.db import (
-    _alive, _baseline_pid, _brief_on, _check_page, _cols, _connect, _days, _db_dt, _num, _page, _project_id,
+    _alive, _baseline_pid, _brief_on, _check_page, _cols, _connect, _days, _db_dt, _hours_out, _num, _page, _project_id,
     _row_fields, _sample_args, _shape, _slice,
 )
 from p6mcp.core.props import _lag_hpd, _lag_rule
@@ -48,7 +48,7 @@ INTEGRITY_IDS = ("task_code", "pred_code", "succ_code", "kind", "item", "option"
 def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, section: CompareSection = "activities",
                         dates: Optional[BaselineDates] = None, min_variance_days: NonNegDays = 0,
                         offset: Offset = 0, limit: Limit = 50, explain: Explain = False,
-                        baseline_dates: Optional[BaselineDates] = None, fields: Optional[RowFields] = None,
+                        baseline_dates: BaselineDates = "current", fields: Optional[RowFields] = None,
                         detail: DetailArg = "full") -> dict:
     """Compare a project with another project or baseline (other=; default: the project baseline),
     activities matched by Activity ID, links by (predecessor, successor, type, predecessor project).
@@ -70,7 +70,7 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
     project's lag rule). summary.activities also counts, over the matched activities open in the project
     (LOE and WBS summary left out), float_eroded (total float lower than in other by more than 3 minutes),
     became_critical and no_longer_critical (critical = open and critical under each project's own
-    definition, as p6_critical_path); explain=True adds float_definition, the same in words with both
+    definition, as p6_critical_path); explain=True adds lag_h and other_lag_h (hours) to relationship rows, and float_definition, the same in words with both
     definitions, and the schedule_state note. fields= keeps the change and ID keys (task_code, or pred_code,
     succ_code, type) and the keys named; detail='brief' drops null values."""
     if section not in get_args(CompareSection):
@@ -206,7 +206,7 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
                      _t("finish = actual, else early finish; other: planned finish; variance = finish - other finish "
                         "(positive = later)")),
            "schedule_state": _schedule_state(con, pid, explain)}
-    return res
+    return _hours_out(res, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
@@ -237,9 +237,7 @@ def p6_update_integrity(project: ProjectId, other: ProjectId, flag: Optional[Int
     if near is None or near < 0:
         raise ValueError(_t("near_critical_days must be 0 or more"))
     if flag:
-        if sample_size is not None:
-            _dep.pick("limit", None, "sample_size", sample_size)  # the notice; a flag page ignores sample_size
-        offset, limit = _check_page(offset, 100 if limit is None else limit)
+        offset, limit = _check_page(offset, _dep.pick("limit", limit, "sample_size", sample_size, 100))
     else:
         offset, size = _sample_args(sample_size, offset, limit, 10)
     flds, brief = _row_fields(fields, INTEGRITY_ROW), _brief_on(detail)
@@ -258,13 +256,14 @@ def p6_update_integrity(project: ProjectId, other: ProjectId, flag: Optional[Int
     if flag:
         page = _slice(rows[flag], offset, limit)
         page["rows"] = _shape(page["rows"], flds, brief, INTEGRITY_IDS)
-        return {**head, "flag": flag, "result": {"count": len(rows[flag]), **words(flag)},
-                **page, "caveat": INTEGRITY_CAVEAT, "schedule_state": state}
+        return _hours_out({**head, "flag": flag, "result": {"count": len(rows[flag]), **words(flag)},
+                           **page, "caveat": INTEGRITY_CAVEAT, "schedule_state": state}, explain)
     flags = {k: {"count": len(v), **words(k), "sample": _shape(v[offset:offset + size], flds, brief, INTEGRITY_IDS)}
              for k, v in rows.items()}
     flags["duration_cut"]["critical"] = sum(r["critical_before"] for r in rows["duration_cut"])
     summary = {k: f["count"] for k, f in flags.items()}
     raised = [k for k, n in summary.items() if n]
-    return {**head, "data_date": facts["data_date"], "summary": summary, "raised": raised, "raised_count": len(raised),
-            "flags": flags, "must_finish": facts["must_finish"], "critical_definition": facts["critical_definition"],
-            "near_critical_days": near, "caveat": INTEGRITY_CAVEAT, "schedule_state": state}
+    return _hours_out({**head, "data_date": facts["data_date"], "summary": summary, "raised": raised,
+                       "raised_count": len(raised), "flags": flags, "must_finish": facts["must_finish"],
+                       "critical_definition": facts["critical_definition"], "near_critical_days": near,
+                       "caveat": INTEGRITY_CAVEAT, "schedule_state": state}, explain)

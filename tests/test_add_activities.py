@@ -6,13 +6,14 @@ import pytest
 from p6mcp import policy
 
 NEW = [
-    {"task_code": "N100", "task_name": "Added design review", "wbs": "ENG", "original_duration_days": 10,
+    {"task_code": "N100", "task_name": "Added design review", "wbs": "ENG", "original_days": 10,
      "predecessors": [{"task_code": "A1010"}], "successors": [{"task_code": "N110"}]},
     {"task_code": "N110", "task_name": "Review passed", "wbs": "Construction", "type": "finish_milestone",
      "predecessors": [{"task_code": "N100"}],  # the same link as N100's successor: added once
-     "successors": [{"task_code": "A1030", "type": "SS", "lag_days": 2}]},
+     "successors": [{"task_code": "A1030", "rel_type": "SS", "lag_days": 2}]},
     {"task_code": "N120", "task_name": "Review support", "type": "level_of_effort",
-     "predecessors": [{"task_code": "N100", "type": "SS"}], "successors": [{"task_code": "N110", "type": "FF"}]},
+     "predecessors": [{"task_code": "N100", "rel_type": "SS"}],
+     "successors": [{"task_code": "N110", "rel_type": "FF"}]},
     {"task_code": "N130", "task_name": "Go ahead", "type": "start_milestone", "constraint": "start_on_or_after",
      "constraint_date": "2026-03-09", "calendar": "standard 5 DAY", "successors": [{"task_code": "N100"}]},
 ]
@@ -86,23 +87,23 @@ def test_add_activities_with_their_links(p6):
 def test_refusals_are_all_or_nothing(p6):
     before = p6.hash()
     bad = [
-        {"task_code": "A1020", "task_name": "Used", "original_duration_days": 1},
-        {"task_code": "N1", "task_name": "Twice", "original_duration_days": 1},
-        {"task_code": "N1", "task_name": "Twice again", "original_duration_days": 1},
-        {"task_code": "N2", "task_name": "No WBS", "wbs": "NOPE", "original_duration_days": 1},
-        {"task_code": "N3", "task_name": "No calendar", "calendar": "Nope", "original_duration_days": 1},
-        {"task_code": "N4", "task_name": "Milestone", "type": "start_milestone", "original_duration_days": 2},
-        {"task_code": "N5", "task_name": "LOE", "type": "level_of_effort", "original_duration_days": 2},
+        {"task_code": "A1020", "task_name": "Used", "original_days": 1},
+        {"task_code": "N1", "task_name": "Twice", "original_days": 1},
+        {"task_code": "N1", "task_name": "Twice again", "original_days": 1},
+        {"task_code": "N2", "task_name": "No WBS", "wbs": "NOPE", "original_days": 1},
+        {"task_code": "N3", "task_name": "No calendar", "calendar": "Nope", "original_days": 1},
+        {"task_code": "N4", "task_name": "Milestone", "type": "start_milestone", "original_days": 2},
+        {"task_code": "N5", "task_name": "LOE", "type": "level_of_effort", "original_days": 2},
         {"task_code": "N6", "task_name": "No duration"},  # no default duration in this database's preferences
-        {"task_code": "N7-ABCDEFGHIJKLMNOPQRS", "task_name": "Too long", "original_duration_days": 1},
-        {"task_code": "N8", "task_name": "Unknown link", "original_duration_days": 1,
+        {"task_code": "N7-ABCDEFGHIJKLMNOPQRS", "task_name": "Too long", "original_days": 1},
+        {"task_code": "N8", "task_name": "Unknown link", "original_days": 1,
          "predecessors": [{"task_code": "ZZZ"}]},
-        {"task_code": "N9", "task_name": "Loop", "original_duration_days": 1,
+        {"task_code": "N9", "task_name": "Loop", "original_days": 1,
          "predecessors": [{"task_code": "A1050"}], "successors": [{"task_code": "A1010"}]},
         {"task_code": "N10", "task_name": "WBS summary", "type": "wbs_summary", "constraint": "as_late_as_possible"},
         {"task_code": "N11", "task_name": "Bad key", "bogus": 1},
         {"task_code": "N12 ", "task_name": "Trailing space"},
-        {"task_code": "N13", "task_name": "Twice, two lags", "original_duration_days": 1,
+        {"task_code": "N13", "task_name": "Twice, two lags", "original_days": 1,
          "successors": [{"task_code": "A1040"}, {"task_code": "A1040", "lag_days": 1}]},
     ]
     dry = p6.call("p6_add_activities", project="DEMO-A", items=bad)

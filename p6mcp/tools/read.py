@@ -9,15 +9,15 @@ from collections import Counter
 from typing import Any, Optional, get_args
 
 from p6mcp.core.constants import (
-    ACT_EXTRA, ACT_LINKS_CAP, _cstr_label, HPD_SQL, SUMMARY_TYPES, UDF_KINDS, UDF_PROJECT_TABLES,
+    ACT_EXTRA, ACT_LINKS_CAP, _cstr_label, HPD_SQL, STATUSES, SUMMARY_TYPES, UDF_KINDS, UDF_PROJECT_TABLES,
 )
 from p6mcp.registry import (
     ActFields, ActivityId, CpMode, DateStr, Depth, DetailArg, Direction, Limit, Offset, PathNo, ProjectId, ProjOrder,
-    RowFields, Status, _tool, UdfFilters, UdfNames,
+    Explain, RowFields, Status, _tool, UdfFilters, UdfNames,
 )
 from p6mcp.core.db import (
     _act_from, _act_row, _act_view, _alive, _baseline_pid, _bound, _brief, _brief_on, _cols, _connect, _db_dt, _dict,
-    _num, _page, _project_id, _row_fields, _shape, _slice, _task,
+    _hours_out, _name_arg, _num, _page, _project_hpd, _project_id, _row_fields, _shape, _slice, _task,
 )
 from p6mcp.core.props import _lag_info
 from p6mcp.core.editlog import _schedule_state
@@ -213,8 +213,7 @@ def p6_query_activities(
     as p6_list_udfs shows them), all to hold; a date alone covers the whole day; udf_filter (info) tells what was
     used. udfs: labels added to each row as udfs {label: value} (None when empty). detail='brief' drops the null
     values of the rows (fields= still applies; udfs kept whole)."""
-    if status is not None and status not in get_args(Status):
-        raise ValueError(_t("status must be one of {statuses}", statuses=list(get_args(Status))))
+    status = _name_arg("status", status, STATUSES)
     row_fn = _act_row(fields, detail)
     if isinstance(udfs, str):
         udfs = [udfs]
@@ -239,7 +238,7 @@ def p6_query_activities(
         args.append(f"%{wbs_name_contains}%")
     if status:
         q += " AND t.status_code = ?"
-        args.append(status)
+        args.append(STATUSES[status])
     if max_total_float_days is not None:
         q += f" AND t.total_float_hr_cnt <= ? * {HPD_SQL}"
         args.append(max_total_float_days)
@@ -267,7 +266,8 @@ def p6_query_activities(
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg = "full") -> dict:
+def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg = "full",
+                    explain: Explain = False) -> dict:
     """Full detail of one activity: the list fields (see p6_query_activities), secondary
     constraint, remaining, expected, suspend and resume dates, calendar (hours_per_day converts
     hours to days), WBS (wbs_code as in p6_list_wbs, wbs_path names), predecessors and successors
@@ -275,7 +275,8 @@ def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg
     p6_get_relationships), assignments (resource and role, quantities and costs as stored),
     activity codes, UDFs and notebooks (first 50 of each), lag_rule and schedule_state.
     detail='brief' leaves the null values out of the activity and of its list rows, and drops from the
-    links direction (the list says it), lag_h (lag_d stays) and other_project when it is this project."""
+    links direction (the list says it) and other_project when it is this project. Link lags in days (lag_d);
+    explain=True adds lag_h (hours)."""
     brief = _brief_on(detail)
     con = _connect()
     t = _task(con, project, task_code)
@@ -302,7 +303,7 @@ def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg
                          and not (k == "other_project" and v == project)} for r in out[key]]
         out = {k: [_brief(r) if isinstance(r, dict) else r for r in v] if isinstance(v, list) else v
                for k, v in _brief(out).items()}
-    return out
+    return _hours_out(out, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
@@ -382,9 +383,9 @@ REL_ROW = ("direction", "task_pred_id", "other_code", "other_name", "other_proje
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_get_relationships(project: ProjectId, task_code: ActivityId, direction: Direction = "both",
                          offset: Offset = 0, limit: Limit = 100, fields: Optional[RowFields] = None,
-                         detail: DetailArg = "full") -> dict:
+                         detail: DetailArg = "full", explain: Explain = False) -> dict:
     """Relationships of an activity, one page: {total, offset, returned, next_offset, rows, lag_rule}.
-    direction: pred, succ or both. Lag in hours (lag_h) and days (lag_d); lag_rule tells which
+    direction: pred, succ or both. Lag in days (lag_d; explain=True adds lag_h in hours); lag_rule tells which
     calendar converts lag days (project schedule option, predecessor calendar by default). fields= keeps
     task_pred_id and the keys named; detail='brief' drops null values."""
     if direction not in get_args(Direction):
@@ -395,16 +396,17 @@ def p6_get_relationships(project: ProjectId, task_code: ActivityId, direction: D
     res = _rel_page(con, t, direction, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief, ("task_pred_id",))
     res["lag_rule"] = _lag_info(con, t["proj_id"])
-    return res
+    return _hours_out(res, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_critical_path(project: ProjectId, mode: CpMode = "project", float_threshold_days: Optional[float] = None,
                      include_completed: bool = False, fields: Optional[ActFields] = None,
                      min_float_days: Optional[float] = None, offset: Offset = 0, limit: Limit = 50,
-                     detail: DetailArg = "full") -> dict:
+                     detail: DetailArg = "full", explain: Explain = False) -> dict:
     """Critical activities of the last P6 schedule run (F9), one page: {total, offset, returned,
-    next_offset, rows, definition, mode_used, threshold_h, counts, schedule_state, note}.
+    next_offset, rows, definition, mode_used, threshold_d (the project's total float threshold in days of the
+    project calendar; explain=True adds threshold_h, as P6 stores it), counts, schedule_state, note}.
     mode: project (default) follows the project setting (total float <= its hours threshold, or
     longest path); total_float uses that hours threshold; longest_path uses P6's driving path flag.
     float_threshold_days forces total float <= that many days (not with longest_path); min_float_days
@@ -453,12 +455,13 @@ def p6_critical_path(project: ProjectId, mode: CpMode = "project", float_thresho
     finally:
         con.rollback()
     res.update(definition=definition, mode_used=used, threshold_h=thr_h,
+               threshold_d=None if thr_h is None else round(thr_h / _project_hpd(con, pid), 4),
                counts={"open": c[0], "total_float": c[1] or 0, "longest_path": c[2] if lp == "NULL" else c[2] or 0,
                        "negative_float": c[3] or 0, "excluded_summary": x},
                schedule_state=_schedule_state(con, pid),
                note=_t("Float and the longest path come from the last F9; completed activities carry no total "
                        "float."))
-    return res
+    return _hours_out(res, explain)
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})

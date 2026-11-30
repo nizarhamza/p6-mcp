@@ -18,6 +18,32 @@ release with its replacement in the message.
   one gets a refusal naming the batch tool ("p6_update_activity was removed in 4.0: use p6_update_activities with
   items=[...] (one entry for a single edit)."), locally and remotely. Migration: a single edit is a batch with one
   item (`pairs=[...]` for `p6_delete_relationships`); the batch tools take the same keys and rules.
+- B3: the 3.x argument names and item keys are refused with the 4.0 name in the message ("target was renamed
+  activity in 4.0: use activity."): `target` (`p6_driving_path`: `activity`), `sample_size` (`limit`), `dates`
+  (`p6_compare_projects`: `baseline_dates`), item keys `original_duration_days` / `remaining_duration_days`
+  (`original_days` / `remaining_days`), `predecessor_project` (`other_project`), `type` of delete pairs and of new
+  activity links (`rel_type`), `project` of new activity links (`other_project`). In a batch, an item with an old key
+  is refused as a whole (`would_refuse`, the message in the item's error).
+- B3: names in, codes out for statuses and activity types: `p6_query_activities(status=)` takes `not_started`,
+  `in_progress`, `completed`; the what-if `add_activity` edit takes `task_type` `task`, `start_milestone`,
+  `finish_milestone` (as `p6_add_activities`). A P6 code is refused with its name ("status takes names in 4.0: use
+  status="in_progress" for TK_Active."). Rows keep `status_code` and `task_type` codes.
+- B3: `p6_import_progress` names the remaining duration field `remaining_days` (mapping keys and results); a mapping
+  that gives `remaining_duration_days` is refused with the new name, and a mapping remembered by 3.8.0 is read with
+  the new name (a file column headed `remaining_duration_days` still matches).
+- B4: hours only with `explain=True`. Without it, `lag_h` (`p6_get_activity`, `p6_get_relationships`,
+  `p6_compare_projects` relationship rows, `p6_health_check` drill-down rows), `other_lag_h`, `gap_h` and `min_gap_h`
+  (`p6_driving_path`, `p6_float_origin`), `threshold_h` (`p6_critical_path`, `p6_project_summary`) and `tolerance_h`
+  are left out; the day fields stay. `explain` is new on `p6_get_activity`, `p6_get_relationships`,
+  `p6_critical_path`, `p6_project_summary`, `p6_driving_path` and `p6_float_origin`. New day fields: `threshold_d`
+  (the project's total float threshold in days of the project calendar) and `tolerance_d` (the 5 minute gap
+  tolerance in days of the project calendar).
+- B6: `p6_group_summary` leaves completed activities out by default, as every other tool (`include_completed=True`
+  brings them back). `p6_compare_projects` takes `baseline_dates` (default `current`, as `p6_health_check` and
+  `p6_milestones`).
+- B6: server timestamps in results are ISO with T (`2026-11-30T14:05:00`): edit log `ts`, backup `taken_at`, the
+  `at` of `edited_since_last_schedule`, test, copy and pull times. The files keep their stored form; P6's own dates
+  in activity rows (data date, early start...) keep P6's form.
 
 ### Changed
 
@@ -25,6 +51,8 @@ release with its replacement in the message.
   (`anyOf [X, null]` becomes X, `default: null` goes; optional parameters stay out of `required`, and an explicit null
   is still accepted). With B2 the full tool list (full profile, writes on) is 140,495 bytes of compact JSON instead
   of 156,895 in 3.8.0. The shorter descriptions come with the brief rows (B5).
+- `p6_export_dashboard` keeps `baseline_dates="planned"` as its default: its cards and bars compare with the
+  baseline's planned dates, as P6's own reports do.
 - A skill that names a removed tool (your own skills, shared skills) is reported with the migration note in the skill
   checks of Settings and the shop instead of "unknown tools".
 

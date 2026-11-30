@@ -11,6 +11,7 @@ import functools
 import inspect
 import json
 import os
+import re
 import sqlite3
 from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, get_args
 
@@ -66,7 +67,7 @@ Limit = Annotated[int, Field(ge=1, le=MAX_ROWS, description="Rows per page (max 
 Offset = Annotated[int, Field(ge=0, description="Rows to skip (next_offset of the previous page).")]
 ProjectId = Annotated[str, Field(min_length=1, description="Project ID (p6_list_projects).")]
 ActivityId = Annotated[str, Field(min_length=1, description="Activity ID (task_code).")]
-Status = Literal["TK_NotStart", "TK_Active", "TK_Complete"]
+Status = Literal["not_started", "in_progress", "completed"]  # constants.STATUSES: rows show the TK_ codes
 RelType = Literal["FS", "SS", "FF", "SF"]
 Direction = Literal["pred", "succ", "both"]
 ImportMode = Literal["new", "update", "baseline"]
@@ -469,9 +470,28 @@ def _slim_schema(server, name: str) -> None:
 
 # Arguments renamed in 4.0 (or the removed confirm alias): left out of the published schema when the tool has the new
 # name, so clients learn the 4.0 name (old name -> new name); still received, to answer with the new name
-HIDDEN_OLD = {"confirm": "dry_run", "original_duration_days": "original_days",
-              "remaining_duration_days": "remaining_days", "predecessor_project": "other_project",
-              "target": "activity", "sample_size": "limit", "dates": "baseline_dates"}
+HIDDEN_OLD = {"confirm": "dry_run", "target": "activity", "sample_size": "limit", "dates": "baseline_dates"}
+
+
+# Server timestamps of tool results (4.0, B6): ISO with T. The edit log, backups and manifests keep their stored form
+# (compared as text); P6's own dates (data_date, early_start...) keep P6's form and never use these keys.
+TS_KEYS = frozenset({"ts", "at", "taken_at", "copied_at", "pulled_at", "tested_at", "built_at", "since",
+                     "backup_taken_at", "backup_copied_at"})
+_TS_RE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+
+def _iso_ts(obj: Any) -> Any:
+    """A tool result with the server timestamps of TS_KEYS as 'YYYY-MM-DDTHH:MM:SS[.mmm]' (in place, at any depth)."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in TS_KEYS and isinstance(v, str) and _TS_RE.match(v):
+                obj[k] = v[:10] + "T" + v[11:]
+            else:
+                _iso_ts(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _iso_ts(v)
+    return obj
 
 
 def _sdk_tool_kw(server) -> dict:
@@ -509,7 +529,8 @@ def _tool(annotations: Mapping[str, bool]):
                 token = _ro_cons.set(opened)
             mark = len(opened)
             try:
-                return _dep.collecting(tool_fn, *a, **k)
+                res = _dep.collecting(tool_fn, *a, **k)
+                return _iso_ts(res) if token is not None else res  # the outermost call: nested ones stay internal
             finally:
                 for c in opened[mark:]:
                     try:
@@ -585,7 +606,7 @@ RedundantCategory = Literal["completed_predecessor", "marked_deleted", "transiti
 
 
 WhatIfOp = Literal["add_link", "delete_link", "update_link", "duration", "constraint", "add_activity"]
-FragnetType = Literal["TT_Task", "TT_Mile", "TT_FinMile"]
+FragnetType = Literal["task", "start_milestone", "finish_milestone"]  # constants.ACT_TYPES names
 
 
 class WhatIfEdit(TypedDict, total=False):
@@ -593,7 +614,7 @@ class WhatIfEdit(TypedDict, total=False):
     lag_days, current_type (or task_pred_id for delete / update). duration: task_code with remaining_days,
     original_days (not started only) or add_remaining_days (any status). constraint: task_code, constraint,
     constraint_date. add_activity (fragnet, in memory): a new task_code, task_name, original_days (days of calendar,
-    default the project calendar; 0 for a milestone), task_type (TT_Task default), wbs (default the project node),
+    default the project calendar; 0 for a milestone), task_type (task default, start_milestone or finish_milestone), wbs (default the project node),
     constraint, constraint_date; link it with add_link edits after it."""
     op: WhatIfOp
     predecessor_code: str
@@ -767,7 +788,7 @@ class ActEdit(_ActEditKeys, total=False):
 
 
 ActEdits = Annotated[list[ActEdit], Field(min_length=1, description="Activities to change.")]
-# p6_import_progress: field (task_code, actual_start, actual_finish, remaining_duration_days, physical_pct, or the P6
+# p6_import_progress: field (task_code, actual_start, actual_finish, remaining_days, physical_pct, or the P6
 # column title) -> the file's column header; null leaves a field out
 ProgressMapping = Annotated[dict[str, Optional[str]], Field(
     description="Field -> column header of the file, e.g. {'task_code': 'Code', 'physical_pct': 'Progress'}; "

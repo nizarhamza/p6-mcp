@@ -49,7 +49,7 @@ CALLS = {
     "health_check": lambda p6: p6.call("p6_health_check", project="DEMO-A", save_snapshot=False),
     "whatif": lambda p6: p6.call("p6_schedule_whatif", project="DEMO-A",
                                  edits=[{"op": "duration", "task_code": "A1020", "add_remaining_days": 5}]),
-    "driving_path": lambda p6: p6.call("p6_driving_path", project="DEMO-A", target="A1060"),
+    "driving_path": lambda p6: p6.call("p6_driving_path", project="DEMO-A", activity="A1060"),
     "float_origin": lambda p6: p6.call("p6_float_origin", project="DEMO-A", task_code="A1020"),
     "risk": lambda p6: p6.call("p6_schedule_risk", project="DEMO-A", iterations=100, workers=1),
 }
