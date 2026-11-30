@@ -485,8 +485,9 @@ PROMPTS: dict[str, Callable[..., str]] = {}  # P6 skill -> its MCP prompt functi
 
 
 def _eppm_skill_ok(cmd) -> bool:
-    """A skill works on a P6 EPPM working copy unless one of its tools is a write tool the copy refuses."""
-    return not any(_policy.is_write(t) and t not in EPPM_EDIT_TOOLS for t in cmd.tools())
+    """A skill works on a P6 EPPM working copy unless it calls a write tool the copy refuses (a write tool only
+    mentioned as an optional follow-up does not count: Skill.required_tools)."""
+    return not any(_policy.is_write(t) and t not in EPPM_EDIT_TOOLS for t in cmd.required_tools())
 
 
 def _register_prompts() -> None:

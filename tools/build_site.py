@@ -187,6 +187,7 @@ SKILL_TEXT = {
     "logic-date-integrity": "Do the stored dates follow from the logic? The CPM engine against the last F9.",
     "trend-report": "Finish, progress, SPI, float, DCMA grade and milestone slips across a series of updates.",
     "resource-loading-review": "Units per resource and period against their limits: peaks and over-allocated periods.",
+    "time-impact-analysis": "A delay event as a fragnet, in memory: the delay to the finish and milestones, the driving path.",
 }
 
 
