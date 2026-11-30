@@ -91,6 +91,10 @@ On a clean Windows 10 or 11 user account, with no Python installed:
 - [ ] Local HTTP: switch the transport, Save; the tray icon shows the server running; a client with the
       HTTP entry connects; a request without the token gets 401.
 - [ ] XER-only mode: load two XER files, compare the two updates.
+- [ ] Update at sign-in: on a PC with the previous release and Claude Desktop starting with Windows, let the
+      tray download the draft's installer (or put it in `%LOCALAPPDATA%\P6MCP\updates` with a `pending.json`),
+      restart Windows: the update installs at sign-in (setup log in that folder), the tray comes back on the
+      new version, and Claude Desktop lists the tools (restart it if it shows the server as failed).
 - [ ] P6 EPPM mode, against a test server only (never a customer server): Test connection with a wrong then the
       right password (only the right one is stored), Install the SQL driver, pull a project with its baseline by
       SQL and by REST (`p6_cpm_validate` match rate 1.0 on both), an edit and a new relationship pending, a push
