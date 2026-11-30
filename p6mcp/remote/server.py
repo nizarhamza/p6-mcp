@@ -238,12 +238,8 @@ def build_mcp(st: config.Settings, verifier: Any, store: Optional[Store] = None,
     """A FastMCP/MCPServer of its own for remote clients: OAuth resource server for https://<host>/mcp, the
     remote tool set (no prompts in this version), with a store the authorization server's routes, and with a
     handoff the file pages (/files/<token>, /upload/<token>; they answer only while remote_allow_files is on)."""
-    from mcp.server.auth.provider import AccessToken
     from mcp.server.auth.settings import AuthSettings
     from p6mcp import server as S
-    if "validate_token_resource" not in AuthSettings.model_fields or "claims" not in AccessToken.model_fields:
-        raise SetupError("Remote access needs the mcp package 2.x (token resource check and connection ids): "
-                         "update MCP for Primavera P6.")
     if not st.remote_public_host:
         raise SetupError("Remote access is not set up: no public address. Run the Cloudflare setup in MCP for "
                          "Primavera P6 Settings (Remote access).")
@@ -269,10 +265,7 @@ def build_mcp(st: config.Settings, verifier: Any, store: Optional[Store] = None,
         else:
             fn = _wired(_remote_tool(name, S.REGISTERED[name], S.ToolError, listed, handoff), S._wire)
             hints = S.TOOL_HINTS[name]
-        if S.ToolAnnotations is None:
-            srv.tool(**kw)(fn)
-        else:
-            srv.tool(annotations=S.ToolAnnotations.model_validate(hints), **kw)(fn)
+        srv.tool(annotations=S.ToolAnnotations.model_validate(hints), **kw)(fn)
         S._slim_schema(srv, name)
     return srv
 

@@ -185,10 +185,10 @@ def test_only_an_installed_copy_updates_itself(tmp_path):
     assert not updates.can_self_update()  # tests run from source, not frozen
 
 
-def test_config_auto_update_default_and_legacy_switch():
+def test_config_auto_update_default():
     assert config.validate({})["auto_update"] is True
-    assert config.validate({"update_check": False})["auto_update"] is False  # who turned the old check off
-    assert config.validate({"update_check": False, "auto_update": True})["auto_update"] is True
+    assert config.validate({"update_check": False})["auto_update"] is True  # 4.0: the old key no longer counts
+    assert "update_check" not in config.DEFAULTS
     with pytest.raises(config.ConfigError):
         config.validate({"auto_update": "yes"})
 

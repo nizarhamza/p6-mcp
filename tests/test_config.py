@@ -30,13 +30,13 @@ def test_no_file_means_no_database_and_safe_defaults(clean_env):
 
 
 def test_unconfirmed_database_is_not_used(clean_env, golden):
-    write(clean_env, {"schema_version": 1, "databases": [{"name": "a", "path": golden}], "active_database": "a"})
+    write(clean_env, {"schema_version": 4, "databases": [{"name": "a", "path": golden}], "active_database": "a"})
     st = config.load()
     assert st.db_path == "" and "not tested and confirmed" in st.db_problem
 
 
 def test_confirmed_database_is_used(clean_env, golden):
-    data = {"schema_version": 1, "databases": [{"name": "a", "path": golden}]}
+    data = {"schema_version": 4, "databases": [{"name": "a", "path": golden}]}
     data = config.confirm_database(data, "a", {"fingerprint": "f", "label": "x", "projects": 1})
     config.save(data)
     st = config.load()
@@ -46,42 +46,42 @@ def test_confirmed_database_is_used(clean_env, golden):
 
 
 def test_missing_database_file(clean_env, tmp_path):
-    write(clean_env, {"schema_version": 1, "databases": [{"name": "a", "path": str(tmp_path / "gone.db"),
+    write(clean_env, {"schema_version": 4, "databases": [{"name": "a", "path": str(tmp_path / "gone.db"),
                                                           "confirmed": True}], "active_database": "a"})
     st = config.load()
     assert st.db_path == "" and "not found" in st.db_problem
 
 
-def test_migration_from_version_0(clean_env, golden):
-    write(clean_env, {"db_path": golden, "allow_writes": True})
-    data, steps = config.read_file()
-    assert steps == ["0->1", "1->2", "2->3", "3->4"] and data["schema_version"] == 4
-    assert data["databases"] == [{"name": "default", "kind": "sqlite", "path": golden, "confirmed": False}]
+@pytest.mark.parametrize("data", [
+    {"db_path": "x.db", "allow_writes": True},                                   # version 0: no schema_version
+    {"schema_version": 1, "custom_commands": [], "commands_disabled": ["delay-whatif"]},
+    {"schema_version": 2, "skills_disabled": ["delay-whatif"], "custom_skills": []},
+])
+def test_file_before_1_9_is_refused_and_reported(clean_env, data):
+    """4.0 (B8): configs written before 1.9 are no longer converted; load() reports it, never raises."""
+    write(clean_env, data)
+    with pytest.raises(config.ConfigError, match="before 1.9"):
+        config.read_file()
     st = config.load()
-    assert st.migrated == ("0->1", "1->2", "2->3", "3->4") and st.db_path == ""  # migrated but not confirmed
+    assert st.db_path == "" and st.source == "none"
+    assert st.config_error and "before 1.9" in st.config_error and "4.0 no longer converts it" in st.config_error
+    version = data.get("schema_version", 0)
+    assert f"(schema_version {version})" in st.config_error
 
 
-def test_migration_of_commands_to_skills(clean_env):
-    """1.8.0: P6 commands became skills; a 1.7 file keeps its own commands and the ones turned off."""
-    cmd = {"name": "float-report", "title": "", "description": "Low float.", "args": [], "template": "Use "
-           "p6_float_analysis.", "enabled": False}
-    write(clean_env, {"schema_version": 1, "custom_commands": [cmd], "commands_disabled": ["delay-whatif"]})
+def test_migration_from_version_3(clean_env, golden):
+    write(clean_env, {"schema_version": 3, "databases": [{"name": "a", "path": golden, "confirmed": False}],
+                      "core_skills_installed": True})
     data, steps = config.read_file()
-    assert steps == ["1->2", "2->3", "3->4"] and data["custom_skills"] == [dict(cmd, files=[])]
-    assert data["skills_disabled"] == ["delay-whatif"] and "custom_commands" not in data
-    assert data["shop_enabled"] is True
-
-
-def test_migration_to_shop_skills(clean_env):
-    """1.9.0: no built-in skills. In memory only the flag changes (the core set needs the network: the Settings
-    app installs it, p6mcp.core_skills); skills_disabled stays for that install."""
-    write(clean_env, {"schema_version": 2, "skills_disabled": ["delay-whatif"], "custom_skills": []})
-    data, steps = config.read_file()
-    assert steps == ["2->3", "3->4"] and data["schema_version"] == 4 and data["core_skills_installed"] is False
-    assert data["skills_disabled"] == ["delay-whatif"]
+    assert steps == ["3->4"] and data["schema_version"] == 4 and config.OLDEST == 3
+    assert config.load().migrated == ("3->4",)
     assert config.validate({})["core_skills_installed"] is False  # no file: not installed either
     with pytest.raises(config.ConfigError, match="core_skills_installed"):
         config.validate({"core_skills_installed": "yes"})
+
+
+def test_removed_keys_are_gone():
+    assert "update_check" not in config.DEFAULTS and "skills_disabled" not in config.DEFAULTS
 
 
 def test_newer_schema_version_is_reported_not_raised(clean_env):
@@ -120,18 +120,21 @@ def test_atomic_save_keeps_previous_copy(clean_env):
 
 
 def test_unknown_keys_are_kept(clean_env):
-    write(clean_env, {"schema_version": 1, "future_option": 3})
+    write(clean_env, {"schema_version": 4, "future_option": 3})
     assert config.read_file()[0]["future_option"] == 3
 
 
-def test_environment_selection_keeps_v2_layout(clean_env, monkeypatch, golden):
+def test_environment_selection_uses_the_standard_folders(clean_env, monkeypatch, golden):
+    """4.0 (B8): P6_DB_PATH without a config file no longer keeps the 2.x layout; the 2.x edit log is still read."""
     monkeypatch.setenv("P6_DB_PATH", golden)
     st = config.load()
     db_dir = os.path.dirname(os.path.abspath(golden))
+    local = str(clean_env.parent / "local" / config.APP_DIR_NAME)
     assert st.source == "env" and st.db_path == os.path.abspath(golden)
-    assert st.backup_dir == os.path.join(db_dir, "p6_mcp_backups")
-    assert st.edit_log_dir == os.path.join(db_dir, "p6_mcp_logs")
-    assert st.backup_scope == "session" and st.backup_retention == 0
+    assert st.backup_dir == os.path.join(local, "backups") and st.edit_log_dir == os.path.join(local, "editlog")
+    assert st.backup_scope == config.DEFAULTS["backup_scope"] and st.backup_scope != "session"
+    assert st.backup_retention == config.DEFAULTS["backup_retention"] and st.backup_retention != 0
+    assert st.legacy_log_dir == os.path.join(db_dir, config.LEGACY_LOG)  # the 2.x folder is still read
     assert st.tool_profile == "basic" and st.allow_writes is False  # still opt-in
 
 

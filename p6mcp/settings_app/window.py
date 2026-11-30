@@ -5,8 +5,8 @@ from __future__ import annotations
 import copy
 from typing import Optional
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent, QKeySequence, QPalette, QShortcut
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -29,6 +29,9 @@ PAGES = (("nav.database", DatabasePage), ("nav.startup", StartupPage), ("nav.ser
 CLIENTS_PAGE = [cls for _k, cls in PAGES].index(ClientsPage)
 HEADER_HEIGHT = 48  # logical pixels of the logo header
 
+V4_NOTICE_KEY = "notice_4_0"  # settings_ui.json: the 4.0 notice was shown
+V4_NOTES_URL = "https://github.com/nizarhamza/p6-mcp/releases/tag/v4.0.0"
+
 
 class SettingsWindow(QMainWindow):
     def __init__(self, supervisor=None, on_close=None, auto_update_check: bool = False, updater=None, remote=None):
@@ -42,6 +45,10 @@ class SettingsWindow(QMainWindow):
         self.saved: Optional[dict] = None if self.load_error else copy.deepcopy(self.data)
         self.disk = settings_logic.file_stamp()  # the config file as loaded or last saved here
         self.restart_keys: list[str] = []
+        # 4.0 (plan B8): a one-time notice of the changes, shown on the first start of 4.0 and marked seen at once
+        self.v4_notice = not settings_logic.load_ui_state().get(V4_NOTICE_KEY)
+        if self.v4_notice:
+            settings_logic.save_ui_state(**{V4_NOTICE_KEY: True})
         self.pages: list[QWidget] = []
         self.client_statuses: list = []  # filled by the Clients page scan (at every launch)
         i18n.set_language(self.data.get("language", "auto"))
@@ -246,6 +253,12 @@ class SettingsWindow(QMainWindow):
         else:
             page._open_release()
 
+    def open_v4_notes(self) -> None:
+        """The 4.0.0 release notes (what changed, with the old and new names); the notice is not shown again."""
+        QDesktopServices.openUrl(QUrl(V4_NOTES_URL))
+        self.v4_notice = False
+        self._banner()
+
     def open_clients(self) -> None:
         self.nav.setCurrentRow(CLIENTS_PAGE)
 
@@ -280,6 +293,9 @@ class SettingsWindow(QMainWindow):
         elif new:
             self._set_banner_button("app.clients.open", self.open_clients)
             pill(self.banner, "info", tr("app.clients.new", names=", ".join(s.name for s in new)))
+        elif self.v4_notice:
+            self._set_banner_button("app.v4.open", self.open_v4_notes)
+            pill(self.banner, "info", tr("app.v4"))
         else:
             self.banner.setVisible(False)
             self._banner_said = None
