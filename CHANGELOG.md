@@ -5,6 +5,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-11-30
+
 ### Added
 
 - `p6_out_of_sequence` (read only): the out-of-sequence links of `p6_progress_check` with fix proposals.
@@ -96,6 +98,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Changed
 
+- The core skills shipped with the app follow the skill shop at 98421a2: `schedule-quality-audit` v5 and
+  `update-integrity-audit` v2 gain a calendar section (p6_calendar_check). 18 core skills.
 - `p6_trend` computes its DCMA figures through the helper `p6_portfolio` uses (`_dcma_score`); results unchanged.
 - `p6_schedule_risk` with the default worker count now times a short calibration slice in the server process
   first (its iterations count) and starts worker processes only when the rest should take at least twice their
@@ -1037,6 +1041,7 @@ First public release.
 - Per-user Windows installer, portable zip and MCP bundle (.mcpb) for Claude Desktop; GitHub Actions
   for tests and releases, with optional code signing.
 
+[3.8.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.8.0
 [3.7.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.7.0
 [3.6.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.6.0
 [3.5.0]: https://github.com/nizarhamza/p6-mcp/releases/tag/v3.5.0
