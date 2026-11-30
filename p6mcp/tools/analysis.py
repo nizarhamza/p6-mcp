@@ -105,7 +105,7 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
     baseline); baseline_dates 'current' (actual, else early finish) or 'planned'. duration_basis (high_duration):
     remaining or original. Also summary, score, weighted_score (grade A to F). check= returns one check's items as a
     page instead of the report. A full run saves a snapshot (save_snapshot=False skips it); compare_with 'latest',
-    'previous' or a snapshot id adds compare: totals, checks (counts, pass, items entered and left), changed,
+    'previous' or a snapshot id adds compare ({error} when it cannot be made, e.g. no earlier snapshot): totals, checks (counts, pass, items entered and left), changed,
     weighted_score, warnings, snapshots. explain=True adds every definition."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {values}", values=list(get_args(BaselineDates))))
@@ -198,11 +198,15 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
             res["snapshot"] = {"id": snap["id"]}
         except OSError as e:
             res["snapshot"] = {"error": _t("snapshot not saved: {e}", e=e)}
-    if compare_with is not None:
+    if compare_with is not None:  # the check stands on its own: a comparison that cannot be made is reported in it
         snap = res["snapshot"]
-        if "id" not in snap:
-            raise ValueError(_t("compare_with: {error}", error=snap["error"]))
-        res["compare"] = _hc_compare(project, "previous" if compare_with == "latest" else compare_with, snap["id"])
+        try:
+            if "id" not in snap:
+                raise ValueError(_t("compare_with: {error}", error=snap["error"]))
+            res["compare"] = _hc_compare(project, "previous" if compare_with == "latest" else compare_with,
+                                         snap["id"])
+        except ValueError as e:
+            res["compare"] = {"error": e.args[0] if e.args else str(e)}  # the Msg itself: rendered in the user's language
     if explain:
         res["reference"] = HC_REFERENCE
     return res

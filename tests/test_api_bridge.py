@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -279,8 +280,9 @@ def test_health_check_compare_with(p6):
     assert sdk_error(p6.s, "p6_health_check_compare", {"project": "DEMO-A"}).startswith(
         "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...)")
     snap_id = first["snapshot"]["id"]
-    with pytest.raises(ValueError, match=f"no health snapshot 'nope'; the latest ones of DEMO-A: .*{snap_id}"):
-        p6.call("p6_health_check", project="DEMO-A", compare_with="nope")
+    bad = p6.call("p6_health_check", project="DEMO-A", compare_with="nope")  # the check stands, compare says why
+    assert bad["score"] and list(bad["compare"]) == ["error"]
+    assert re.search(f"no health snapshot 'nope'; the latest ones of DEMO-A: .*{snap_id}", bad["compare"]["error"])
     with pytest.raises(ValueError, match="leave check out"):
         p6.call("p6_health_check", project="DEMO-A", check="logic", compare_with="latest")
     assert "reference" in p6.call("p6_health_check", project="DEMO-A", save_snapshot=False, explain=True)
