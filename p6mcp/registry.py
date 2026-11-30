@@ -316,7 +316,7 @@ def _gated(fn: Callable) -> Callable:
 
         @functools.wraps(fn)
         def call(*a, **k):
-            return _in_language(_dep.collecting, (run, *a), k)
+            return _in_language(run, a, k)
         return call
 
     sig = inspect.signature(fn)
@@ -387,7 +387,7 @@ def _gated(fn: Callable) -> Callable:
 
     @functools.wraps(fn)
     def call(*a, **k):
-        return _in_language(_dep.collecting, (run, *a), k)
+        return _in_language(run, a, k)
 
     # The SDK reads __signature__ as it is (no string evaluation): give it evaluated annotations.
     ev = inspect.signature(fn, eval_str=True)
@@ -529,7 +529,7 @@ def _tool(annotations: Mapping[str, bool]):
                 token = _ro_cons.set(opened)
             mark = len(opened)
             try:
-                res = _dep.collecting(tool_fn, *a, **k)
+                res = tool_fn(*a, **k)
                 return _iso_ts(res) if token is not None else res  # the outermost call: nested ones stay internal
             finally:
                 for c in opened[mark:]:

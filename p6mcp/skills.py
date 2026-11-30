@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from p6mcp import policy
-from p6mcp.deprecations import REMOVED_TOOLS
+from p6mcp.deprecations import REMOVED_TOOLS, removed_tool
 
 PREFIX = "p6-"  # skill folders are named p6-<name>: p6-weekly-update-review
 
@@ -352,9 +352,8 @@ def call_params(args: str) -> list[str]:
 
 
 def removed_note(tool: str) -> str:
-    """The migration note of a tool 4.0 removed, for a skill that still names it."""
-    batch, arg = REMOVED_TOOLS[tool]
-    return f"{tool} was removed in 4.0: use {batch} with {arg}=[...] (one entry for a single edit)"
+    """The migration note of a tool 4.0 removed, for a skill that still names it (English, without the final dot)."""
+    return str(removed_tool(tool)).rstrip(".")
 
 
 def house_problems(skill: Skill, params=None) -> list[str]:

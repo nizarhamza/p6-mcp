@@ -60,7 +60,6 @@ Facts an assistant should get right:
 ### Schedule quality
 
 - `p6_health_check`: DCMA 14-point check (the project's own P6 thresholds when set), critical path test, CPLI, BEI and a weighted score (read)
-- `p6_health_check_compare`: Health check now against an earlier run: what got better or worse (read)
 - `p6_dangling`: Open starts and open finishes, each with a suggested link to close it (read)
 - `p6_redundant_links`: Links that are candidates for removal (transitive, duplicate, to completed work) (read)
 - `p6_progress_check`: Out-of-sequence progress and status inconsistencies (read)

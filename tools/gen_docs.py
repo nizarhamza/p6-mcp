@@ -28,7 +28,7 @@ GROUPS: list[tuple[str, list[str]]] = [
                                       "p6_lookahead", "p6_milestones"]),
     ("Critical path and float", ["p6_critical_path", "p6_driving_path", "p6_float_paths", "p6_float_origin",
                                  "p6_float_analysis"]),
-    ("Schedule quality", ["p6_health_check", "p6_health_check_compare", "p6_dangling", "p6_redundant_links",
+    ("Schedule quality", ["p6_health_check", "p6_dangling", "p6_redundant_links",
                           "p6_progress_check", "p6_out_of_sequence"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
                                 "p6_resource_loading", "p6_list_expenses", "p6_export_dashboard",
@@ -77,7 +77,6 @@ SUMMARY = {
     "p6_float_analysis": "Total and free float distribution by range",
     "p6_health_check": "DCMA 14-point check (the project's own P6 thresholds when set), critical path test, "
                        "CPLI, BEI and a weighted score",
-    "p6_health_check_compare": "Health check now against an earlier run: what got better or worse",
     "p6_dangling": "Open starts and open finishes, each with a suggested link to close it",
     "p6_redundant_links": "Links that are candidates for removal (transitive, duplicate, to completed work)",
     "p6_progress_check": "Out-of-sequence progress and status inconsistencies",

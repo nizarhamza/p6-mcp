@@ -198,7 +198,7 @@ from p6mcp.tools.read import (  # noqa: F401  (re-exported)
     p6_list_wbs, p6_query_activities,
 )
 from p6mcp.tools.analysis import (  # noqa: F401  (re-exported)
-    p6_dangling, p6_driving_path, p6_float_origin, p6_health_check, p6_health_check_compare, p6_progress_check,
+    p6_dangling, p6_driving_path, p6_float_origin, p6_health_check, p6_progress_check,
     p6_redundant_links,
 )
 from p6mcp.tools.engine import p6_cpm_validate, p6_schedule_risk, p6_schedule_whatif  # noqa: F401  (re-exported)

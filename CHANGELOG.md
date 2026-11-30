@@ -44,6 +44,11 @@ release with its replacement in the message.
 - B6: server timestamps in results are ISO with T (`2026-11-30T14:05:00`): edit log `ts`, backup `taken_at`, the
   `at` of `edited_since_last_schedule`, test, copy and pull times. The files keep their stored form; P6's own dates
   in activity rows (data date, early start...) keep P6's form.
+- B7: `p6_health_check_compare` (71 tools). A client that still calls it gets "p6_health_check_compare was removed in
+  4.0: use p6_health_check(project, compare_with=...)". `p6_health_check(compare_with='latest' | 'previous' | <id>)`
+  runs the check and returns the same comparison under `compare`; comparing two saved snapshots without a new run is
+  no longer offered. An unknown snapshot id now lists the project's latest snapshot ids in the refusal. The 3.8.0
+  `deprecations` notices are gone with it: every form they announced is refused.
 - B5: brief rows by default: the 13 tools with `detail` (`p6_query_activities`, `p6_get_activity`,
   `p6_get_relationships`, `p6_critical_path`, `p6_float_paths`, `p6_lookahead`, `p6_milestones`, `p6_dangling`,
   `p6_driving_path`, `p6_float_origin`, `p6_redundant_links`, `p6_compare_projects`, `p6_update_integrity`) leave the

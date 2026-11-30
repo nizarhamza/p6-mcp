@@ -105,7 +105,8 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
     baseline); baseline_dates 'current' (actual, else early finish) or 'planned'. duration_basis (high_duration):
     remaining or original. Also summary, score, weighted_score (grade A to F). check= returns one check's items as a
     page instead of the report. A full run saves a snapshot (save_snapshot=False skips it); compare_with 'latest',
-    'previous' or a snapshot id adds compare, as p6_health_check_compare. explain=True adds every definition."""
+    'previous' or a snapshot id adds compare: totals, checks (counts, pass, items entered and left), changed,
+    weighted_score, warnings, snapshots. explain=True adds every definition."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {values}", values=list(get_args(BaselineDates))))
     if duration_basis not in get_args(DurationBasis):
@@ -207,35 +208,8 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
     return res
 
 
-@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_health_check_compare(project: ProjectId, before: str = "previous", after: str = "latest") -> dict:
-    """Compare two health check snapshots of a project (each full p6_health_check run saves one):
-    before / after = 'latest', 'previous' (the one before latest) or a snapshot id (any database), or
-    after='current' to run the health check now (before 'latest' or 'previous' is then the latest snapshot
-    saved before that run). totals: open activities, relationships, links with an
-    open successor, non-FS links {before, after, delta}. checks: per check count, pct and value
-    {before, after, delta}, pass {before, after}, and the items that entered and left it (activity IDs or
-    links 'pred -> succ type', first 50 of each, with entered_count / left_count). changed: checks whose
-    count moved. weighted_score: points {before, after, delta} and grade {before, after} (null for a
-    snapshot saved before weighted scores). engine_version {before, after}. warnings: parameters that
-    differ (baseline, thresholds...), and the engine version when it differs. snapshots: the project's
-    snapshots of this database (id, ts, last_schedule_date). Deprecated, removed in 4.0: p6_health_check(project,
-    compare_with=before) runs the check and gives this comparison."""
-    _dep.note(_t(_dep.HC_COMPARE))
-    con = _connect()
-    _project_id(con, project)
-    con.close()
-    if after == "current":  # before 'latest' or 'previous' = the latest snapshot saved before this run
-        snap = p6_health_check(project).get("snapshot") or {}
-        if "id" not in snap:
-            raise ValueError(_t("after='current': {error}",
-                                error=snap.get("error", _t("the health check snapshot was not saved"))))
-        after, before = snap["id"], "previous" if before == "latest" else before
-    return _hc_compare(project, before, after)
-
-
 def _hc_compare(project: str, before: str, after: str) -> dict:
-    """Two health check snapshots of a project compared (p6_health_check_compare, p6_health_check compare_with)."""
+    """Two health check snapshots of a project compared (p6_health_check compare_with)."""
     snaps = _hc_snapshots(project)
     a, b = _hc_pick(project, before, snaps, "before"), _hc_pick(project, after, snaps, "after")
     meta = lambda s: {k: s.get(k) for k in ("id", "ts", "db", "last_schedule_date", "data_date", "stale")}  # noqa: E731

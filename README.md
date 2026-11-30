@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-72 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 20 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 39 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+71 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 20 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -252,7 +252,6 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | Tool | What it does | Access | Basic | Review |
 |---|---|---|---|---|
 | `p6_health_check` | DCMA 14-point check (the project's own P6 thresholds when set), critical path test, CPLI, BEI and a weighted score | Read | yes | yes |
-| `p6_health_check_compare` | Health check now against an earlier run: what got better or worse | Read |  | yes |
 | `p6_dangling` | Open starts and open finishes, each with a suggested link to close it | Read |  | yes |
 | `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  | yes |
 | `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  | yes |
@@ -698,7 +697,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-72 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+71 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**
