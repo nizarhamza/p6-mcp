@@ -17,8 +17,12 @@ update. Everything is seeded, so a run always gives the same files.
 build_db(path) = make_db.build(path), the P6 columns the demo carries that make_db leaves out, then
 p6_import_xer: the update as a new project in EPS-DEMO, the baseline as its project baseline, the
 previous update as another baseline of it (a saved update, as P6 users keep them; p6_list_projects
-leaves baselines out). The server must not be configured for another database: build_db points it at
-path (a throwaway config when the process has none, never the user's settings).
+leaves baselines out), then add_details() (3.8.0, written straight into the database, so the XER files stay
+as they were): a resource calendar with a defect p6_calendar_check reports, max units for two resources (the
+crane over-allocated in p6_resource_loading), activity steps and expenses (update and baseline). The server
+must not be configured for another database: build_db points it at path (a throwaway config when the process
+has none, never the user's settings). seed_edit_log() adds edit log entries to a built demo (not called by
+build_db: they make DEMO-SS225 stale).
 
     python tests/fixtures/make_demo.py [output folder]   # the three XER files and demo.db
 """
@@ -665,6 +669,7 @@ EXTRA_COLUMNS = {
     "TASKRSRC": [("cost_per_qty", "REAL"), ("target_qty_per_hr", "REAL"), ("remain_qty_per_hr", "REAL"),
                  ("rem_late_start_date", "TEXT"), ("rem_late_end_date", "TEXT")],
     "RSRC": [("def_cost_qty_link_flag", "TEXT"), ("cost_qty_type", "TEXT"), ("active_flag", "TEXT")],
+    "RSRCRATE": [("max_qty_per_hr", "REAL"), ("start_date", "TEXT")],  # max units (add_details)
 }
 
 
@@ -848,6 +853,124 @@ def write_xers(out_dir: str) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- details written after the imports (3.8.0)
+# A resource calendar whose 2027 holidays were never entered and whose hours per day (10) match no work day of its
+# 8 h week: p6_calendar_check reports the 2027 project holidays it works, no exception in 2027 and stale hours per
+# day. The crane and the project managers work on it, with max units (RSRCRATE): one crane (two lifts overlap, so
+# p6_resource_loading reports it over-allocated) and three project managers (never over).
+RSRC_CAL_NAME = "DEMO site resources 5-Day"
+RSRC_CAL_HPD = 10.0  # stale: the week works 8 h a day
+RSRC_CAL_HOLIDAYS = [h for h in HOLIDAYS if h < "2027"]
+MAX_UNITS = {"DM-CRANE": 1.0, "DM-PM": 3.0}  # max units per hour from 2026-01-01
+DETAIL_STAMP = "2026-01-15 09:00:00"  # create and update date of these rows: before every F9 of the demo
+# Steps (TASKPROC): Activity ID -> [(step, weight, % complete, description HTML)]
+STEPS = {
+    "CON-BLD-1000": [("Columns and ground beams", 3.0, 100.0, None), ("Steel frame erection", 4.0, 50.0, None),
+                     ("Floor slabs", 2.0, 0.0, None),
+                     ("Overhead crane runway beams", 1.0, 0.0, "<p>Survey the runway level <b>before</b> the GIS "
+                                                               "erection &amp; record it</p>")],
+    "PRC-GIS225-1050": [("Dielectric tests", 1.0, 0.0, None), ("Gas tightness test", 1.0, 0.0, None),
+                        ("Mechanical operation tests", 1.0, 0.0, None), ("FAT report approval", 1.0, 0.0, None)]}
+# Expenses (PROJCOST): (Activity ID, expense, category, budgeted, actual, remaining, budgeted units, unit, price per
+# unit, accrual, vendor, PO number, description HTML); the baseline holds the same budgets, nothing spent
+EXPENSES = [
+    ("CON-SITE-1000", "Site office and welfare cabins", "Site facilities", 24000.0, 26400.0, 0.0, 6.0, "month", 4000.0,
+     "CL_Uniform", "Demo Cabins Ltd", "PO-DM-0101", "<p>Two office cabins, one welfare unit &amp; one store</p>"),
+    ("CON-BLD-1000", "Formwork and scaffolding hire", "Equipment hire", 18000.0, 9600.0, 8400.0, 6.0, "month", 3000.0,
+     "CL_Uniform", "Demo Formwork Co", "PO-DM-0144", None),
+    ("CON-HV-1000", "80 t crane mobilization and demobilization", "Equipment hire", 15000.0, 0.0, 15000.0, 1.0, "lot",
+     15000.0, "CL_Start", "Demo Lifting Services", "PO-DM-0230", None),
+    ("PRC-GIS225-1050", "Factory acceptance test witness travel", "Travel", 9000.0, 0.0, 9000.0, 3.0, "trip", 3000.0,
+     "CL_End", None, None, None),
+    ("COM-ENR-1000", "Grid operator energization permit fee", "Permits and fees", 5000.0, 0.0, 5000.0, 1.0, "lot",
+     5000.0, "CL_Start", None, None, None)]
+
+
+def add_details(path: str) -> None:
+    """Write the resource calendar, max units, steps and expenses above into the demo database at path (after
+    the imports; IDs from NEXTKEY as the server takes them, dates before the last F9 so nothing reads as changed
+    since it)."""
+    s = server()
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    stamp = {"create_date": DETAIL_STAMP, "create_user": "admin", "update_date": DETAIL_STAMP, "update_user": "admin"}
+
+    def insert(table: str, **values) -> None:
+        cols = {r[1].lower() for r in con.execute(f"PRAGMA table_info({table})")}
+        values = {k: v for k, v in {**values, **stamp}.items() if k in cols}
+        con.execute(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+                    list(values.values()))
+
+    def key(table: str, col: str) -> int:
+        name = f"{table.lower()}_{col}"
+        if con.execute("SELECT 1 FROM NEXTKEY WHERE key_name = ?", (name,)).fetchone() is None:
+            con.execute("INSERT INTO NEXTKEY (key_name, key_seq_num) VALUES (?, 1)", (name,))
+        return s._next_key(con, table, col)
+
+    pid = {n: con.execute("SELECT proj_id FROM PROJECT WHERE proj_short_name = ?", (n,)).fetchone()[0]
+           for n in (PROJ, PROJ_BL)}
+    tid = {(p, r[0]): r[1] for p in pid.values()
+           for r in con.execute("SELECT task_code, task_id FROM TASK WHERE proj_id = ?", (p,))}
+    rid = {r[0]: r[1] for r in con.execute("SELECT rsrc_short_name, rsrc_id FROM RSRC")}
+    cal_id = key("CALENDAR", "clndr_id")
+    insert("CALENDAR", clndr_id=cal_id, clndr_name=RSRC_CAL_NAME, clndr_type="CA_Rsrc", day_hr_cnt=RSRC_CAL_HPD,
+           week_hr_cnt=40.0, clndr_data=clndr_data((2, 3, 4, 5, 6), RSRC_CAL_HOLIDAYS).encode("utf-8"))
+    for r, mx in MAX_UNITS.items():
+        con.execute("UPDATE RSRC SET clndr_id = ? WHERE rsrc_id = ?", (cal_id, rid[r]))
+        insert("RSRCRATE", rsrc_rate_id=key("RSRCRATE", "rsrc_rate_id"), rsrc_id=rid[r], cost_per_qty=float(RES[r][2]),
+               max_qty_per_hr=mx, start_date="2026-01-01 00:00:00")
+    for code, steps in STEPS.items():
+        for i, (name, wt, pct, descr) in enumerate(steps):
+            insert("TASKPROC", proc_id=key("TASKPROC", "proc_id"), task_id=tid[(pid[PROJ], code)], proj_id=pid[PROJ],
+                   seq_num=10 * (i + 1), proc_name=name, complete_flag="Y" if pct >= 100 else "N", proc_wt=wt,
+                   complete_pct=pct, proc_descr=descr and make_db.memo(descr))
+    cats = {r[0]: r[1] for r in con.execute("SELECT cost_type, cost_type_id FROM COSTTYPE")}
+    for cat in dict.fromkeys(e[2] for e in EXPENSES):
+        if cat not in cats:
+            cats[cat] = key("COSTTYPE", "cost_type_id")
+            insert("COSTTYPE", cost_type_id=cats[cat], seq_num=cats[cat], cost_type=cat)
+    for p in (PROJ, PROJ_BL):
+        for code, name, cat, target, act, rem, qty, unit, price, load, vendor, po, descr in EXPENSES:
+            act, rem = (act, rem) if p == PROJ else (0.0, target)
+            insert("PROJCOST", cost_item_id=key("PROJCOST", "cost_item_id"), cost_type_id=cats[cat], proj_id=pid[p],
+                   task_id=tid[(pid[p], code)], cost_name=name, po_number=po, vendor_name=vendor, act_cost=act,
+                   cost_per_qty=price, remain_cost=rem, target_cost=target, cost_load_type=load,
+                   auto_compute_act_flag="N", target_qty=qty, qty_name=unit, cost_descr=descr and make_db.memo(descr))
+    con.commit()
+    con.close()
+
+
+def seed_edit_log(project: str = PROJ) -> list[dict]:
+    """Edit log entries of two confirmed writes on project in the demo the server points at (use_db or build_db),
+    as the write path logs them: a remaining duration raised by 2 days, then a relationship added. Only the log is
+    written, never the database; the project reads as stale (changed after its last F9) from then on. Returns the
+    entries."""
+    s = server()
+    con = sqlite3.connect(s.DB_PATH)
+    try:
+        pid, lsd = con.execute("SELECT proj_id, last_schedule_date FROM PROJECT WHERE proj_short_name = ?",
+                               (project,)).fetchone()
+        q = "SELECT task_id, task_code, remain_drtn_hr_cnt FROM TASK WHERE proj_id = ? AND task_code = ?"
+        t1, c1, rem = con.execute(q, (pid, "CON-BLD-1040")).fetchone()
+        t2, c2, _ = con.execute(q, (pid, "CON-SEC-1040")).fetchone()
+    finally:
+        con.close()
+    head = {"db": os.path.basename(s.DB_PATH), "project": project, "proj_id": pid, "backup": None,
+            "stale": {str(pid): lsd}, "stale_projects": [project]}
+    one = f"{c1}: remaining duration {rem / HPD:g} d -> {rem / HPD + 2:g} d"
+    two = f"Add relationship {c1} -> {c2} FS lag 0 d"
+    entries = [{"ts": "2026-10-27 09:12:05.120", "commit": "demo00000001", "tool": "p6_update_activities",
+                "operation": "update_activity", "table": "TASK", "keys": {"task_id": t1, "task_code": c1},
+                "before": {"remain_drtn_hr_cnt": rem}, "after": {"remain_drtn_hr_cnt": rem + 2 * HPD}, "summary": one,
+                "change": one, **head},
+               {"ts": "2026-10-27 09:20:41.507", "commit": "demo00000002", "tool": "p6_add_relationships",
+                "operation": "add_relationship", "table": "TASKPRED",
+                "keys": {"pred_task_id": t1, "task_id": t2, "pred_type": "PR_FS"}, "before": None,
+                "after": {"pred_type": "PR_FS", "lag_hr_cnt": 0.0}, "summary": two, "change": two, **head}]
+    s._log_write(entries)
+    return entries
+
+
 # ---------------------------------------------------------------- the demo database
 def use_db(path: str, work: str):
     """Point the server at the database path, full profile and writes allowed, backups and edit log in
@@ -875,7 +998,7 @@ def use_db(path: str, work: str):
 
 def build_db(path: str, work: str = None) -> dict:
     """make_db's database at path with DEMO-SS225 imported (the baseline as its project baseline, the
-    previous update as another baseline of it, with its schedule options);
+    previous update as another baseline of it, with its schedule options), then add_details();
     the XER files, backups and edit log go to work (default: the folder of path). Returns the
     write_xers summary."""
     path = os.path.abspath(path)
@@ -897,6 +1020,7 @@ def build_db(path: str, work: str = None) -> dict:
         res = s.p6_import_xer(confirm=True, **kw)
         if res.get("applied") is False or res.get("would_refuse"):
             raise RuntimeError(f"demo import refused: {json.dumps(res, default=str)[:2000]}")
+    add_details(path)
     return info
 
 

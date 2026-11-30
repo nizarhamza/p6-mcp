@@ -641,6 +641,18 @@ TrendProjects = Annotated[list[ProjectId], Field(
     description="Project IDs of the updates of one job, in any order (the trend orders them by data date).")]
 
 
+# ----------------------------------------------------------------- portfolio view (p6_portfolio)
+
+PortfolioSort = Literal["eps", "project", "finish_variance", "float", "spi"]
+PortfolioProjects = Annotated[list[ProjectId], Field(description="Project IDs to show, one row each.")]
+PORTFOLIO_FIELDS = ("name", "eps_id", "eps_path", "status", "data_date", "last_schedule_date", "start", "finish",
+                    "must_finish", "finish_vs_must_finish_wd", "baseline", "baseline_finish", "finish_variance_wd",
+                    "finish_variance_cd", "min_float_d", "negative_float", "critical", "open_activities", "pct_complete",
+                    "pct_basis", "spi", "spi_cost", "cpi", "stale", "links_in", "links_out", "linked_projects", "dcma")
+PortfolioFields = Annotated[list[Literal[PORTFOLIO_FIELDS]], Field(
+    description="Row keys to keep beside project (default: every key).")]
+
+
 # ----------------------------------------------------------------- batch relationship tools
 
 class _LinkEnds(TypedDict):

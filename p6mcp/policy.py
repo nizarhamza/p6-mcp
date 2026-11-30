@@ -38,6 +38,7 @@ TOOL_KIND: dict[str, str] = {
     "p6_list_udfs": READ, "p6_shop_search": READ, "p6_shop_get": READ,
     "p6_eppm_projects": READ, "p6_eppm_status": READ, "p6_calendar_check": READ,
     "p6_out_of_sequence": READ,
+    "p6_portfolio": READ, "p6_list_expenses": READ,  # 3.8.0
     # file output (p6_eppm_pull: the local working copy, the server is only read)
     "p6_export_xer": FILE, "p6_export_dashboard": FILE, "p6_export_lookahead": FILE, "p6_eppm_pull": FILE,
     "p6_pmdb_refresh": FILE,  # the local copy of a P6 Professional SQL Server / Oracle database (read with SELECT only)

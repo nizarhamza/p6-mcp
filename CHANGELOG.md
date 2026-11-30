@@ -37,6 +37,30 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   whole import. At most 500 changed activities per file. Full profile with writes on; a local edit on a P6 EPPM
   working copy; refused in XER-only and SQL Server / Oracle modes; not offered to remote clients (the file is on
   the PC: the upload page takes an XER only). Messages in English and French.
+- `p6_portfolio` (read): a portfolio view, one row per project of an EPS and every EPS below it (`eps=`), or of a
+  list of Project IDs (`projects=`), at most 200 projects; templates and baselines are left out of an EPS. Row:
+  EPS path, status, data date, start, finish, must finish date, finish variance against the project baseline in
+  working and calendar days, lowest total float of the open activities, critical and negative float counts, %
+  complete, SPI (units, as p6_project_summary), SPI and CPI in cost, the stale flag, relationships from and to
+  other projects with the projects linked, and the DCMA score with `dcma=True` (as p6_health_check, page rows
+  only: about 1 s per large project, so off by default). Standard page envelope, `fields=`, `sort=` (EPS order,
+  Project ID, finish variance, float, SPI) and `totals` over every project (late against the baseline or the must
+  finish date, negative float, SPI or CPI below 1, stale, without a baseline, worst variance and float).
+- Activity steps and expenses: `p6_get_activity` now lists `steps` (TASKPROC: step, weight, % complete, completed,
+  description as plain text) and `expenses` (PROJCOST: expense, category, cost account, budgeted, actual,
+  remaining and at completion cost, budgeted units and actual and remaining units at the price per unit, accrual,
+  vendor, PO number, description), first 50 of each as its other lists. `p6_list_expenses` (read) lists a
+  project's expenses with paging, `task_code=` and `category=` filters, totals and costs by category.
+- Demo fixture (`tests/fixtures/make_demo.py`, read by the skill shop's golden tests): a resource calendar whose
+  2027 holidays are missing and whose hours per day are stale (p6_calendar_check reports 8 findings), max units
+  for the crane and the project managers (the crane is over-allocated in June 2027 in p6_resource_loading), steps
+  on two activities and five expenses on DEMO-SS225 and its baseline, all written after the imports (the XER
+  files are unchanged), and `seed_edit_log()` for edit log entries (not called by `build_db`). Cost figures of
+  DEMO-SS225 change with the expenses (BAC 4,095,060 instead of 4,024,060).
+
+### Changed
+
+- `p6_trend` computes its DCMA figures through the helper `p6_portfolio` uses (`_dcma_score`); results unchanged.
 
 ## [3.7.0] - 2026-11-30
 
