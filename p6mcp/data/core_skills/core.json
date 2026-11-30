@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "catalog": "nizarhamza/p6-mcp-shop",
-  "commit": "27c727d62e088db536c6c3398a7c9e42484fc3e4",
+  "commit": "98421a2a8f2bc000bc9685ccd965fff73076ff5d",
   "skills": [
     {
       "name": "baseline-variance",
@@ -60,8 +60,8 @@
     },
     {
       "name": "schedule-quality-audit",
-      "version": 4,
-      "sha256": "55258a0eceed450b0e16dd29b47d79bd3cb4512e281135a2221d8c084d2b086d"
+      "version": 5,
+      "sha256": "8af105f27062938f23d6855eb33422917a5c15f6f462c1975f3243c16c79c4d8"
     },
     {
       "name": "schedule-risk",
@@ -85,8 +85,8 @@
     },
     {
       "name": "update-integrity-audit",
-      "version": 1,
-      "sha256": "11bd4b6f4139eb31465990dd64a4fdd1c2175c91cccedb3bc5099c3255522873"
+      "version": 2,
+      "sha256": "09e113677bdfaf610b0878a954abe08535b65e78a7b07cd1afd903add78f6247"
     },
     {
       "name": "weekly-update-review",
