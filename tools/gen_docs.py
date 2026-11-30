@@ -29,7 +29,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("Critical path and float", ["p6_critical_path", "p6_driving_path", "p6_float_paths", "p6_float_origin",
                                  "p6_float_analysis"]),
     ("Schedule quality", ["p6_health_check", "p6_health_check_compare", "p6_dangling", "p6_redundant_links",
-                          "p6_progress_check"]),
+                          "p6_progress_check", "p6_out_of_sequence"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
                                 "p6_resource_loading", "p6_export_dashboard", "p6_export_lookahead"]),
     ("Comparison, what-if and risk", ["p6_compare_projects", "p6_update_integrity", "p6_trend", "p6_cpm_validate",
@@ -79,6 +79,8 @@ SUMMARY = {
     "p6_dangling": "Open starts and open finishes, each with a suggested link to close it",
     "p6_redundant_links": "Links that are candidates for removal (transitive, duplicate, to completed work)",
     "p6_progress_check": "Out-of-sequence progress and status inconsistencies",
+    "p6_out_of_sequence": "Out-of-sequence links with fix proposals and the effect of retained logic, progress "
+                          "override and actual dates on the finish and float (read only)",
     "p6_progress_curve": "S-curve by month or week (units or cost) over working time and resource curves, against "
                          "the baseline, earned value at the data date",
     "p6_group_summary": "Activities, units and dates grouped by status, type, WBS level or activity code",

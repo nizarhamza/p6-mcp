@@ -198,6 +198,7 @@ from p6mcp.tools.analysis import (  # noqa: F401  (re-exported)
     p6_redundant_links,
 )
 from p6mcp.tools.engine import p6_cpm_validate, p6_schedule_risk, p6_schedule_whatif  # noqa: F401  (re-exported)
+from p6mcp.tools.engine import p6_out_of_sequence  # noqa: F401  (re-exported)
 from p6mcp.tools.compare import p6_compare_projects, p6_update_integrity  # noqa: F401  (re-exported)
 from p6mcp.tools.reporting import (  # noqa: F401  (re-exported)
     p6_float_analysis, p6_group_summary, p6_lookahead, p6_milestones, p6_progress_curve, p6_project_summary,

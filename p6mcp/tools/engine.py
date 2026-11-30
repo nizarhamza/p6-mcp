@@ -32,6 +32,14 @@ from p6mcp.core.risk import (
     RISK_CAVEAT_MODEL, _risk_correlations, _risk_events, _risk_iterate, _risk_workers, _RiskSim,
 )
 from p6mcp.messages import _t
+# p6_out_of_sequence
+import functools
+from p6mcp.core.analysis import OOS_SQL
+from p6mcp.core.constants import HPD_SQL, REL_TYPES, REL_TYPES_REV
+from p6mcp.core.db import _alive, _cols
+from p6mcp.core.engine import _h2m, LINK_FROM, LINK_TO, _shift_w, _wm
+from p6mcp.core.explain import OOS_TEXT
+from p6mcp.core.props import _sched_options
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
@@ -518,4 +526,245 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
     elif n_iter != n_req:
         out["iterations_note"] = _t("iterations clamped to {min}..{max}", min=RISK_ITERATIONS[0],
                                     max=RISK_ITERATIONS[1])
+    return out
+
+
+# ----------------------------------------------------------------- out-of-sequence proposals (p6_out_of_sequence)
+# The P6 out-of-sequence options as (sched_retained_logic, sched_progress_override), in result order. A project that
+# stores both flags Y is shown as its own current option ("both") beside the three.
+OOS_MODES = {"retained": ("Y", "N"), "override": ("N", "Y"), "actual": ("N", "N")}
+OOS_KEYS = {"retained": "retained_logic", "override": "progress_override", "actual": "actual_dates",
+            "both": "both_flags_y"}
+OOS_METHOD = ("One engine run of the whole project per option (the current option and the others), in memory. A row "
+              "reads its two activities in those runs: its effect is the effect of the option on the whole project, "
+              "with every out-of-sequence link at once, not of that link alone. To measure one fix alone, pass its "
+              "whatif edits to p6_schedule_whatif.")
+OOS_NOTE = ("Proposals only: nothing was written. Each proposal gives the write tool and the arguments that would "
+            "apply it (dry run first, then F9 in P6). The dates of record_predecessor_progress are the latest the "
+            "link allows: replace them with the real dates.")
+OOS_ROW_KEYS = ("_x", "_p", "_s", "_lc")
+
+
+def _oos_links(con, pid: int) -> list[dict]:
+    """The out-of-sequence links of p6_progress_check (OOS_SQL, summary activities at neither end) with the
+    predecessor's columns (it may be in another project), in task_pred_id order."""
+    al = functools.partial(_alive, con)
+    orig = "p.target_drtn_hr_cnt" if "target_drtn_hr_cnt" in _cols(con, "TASK") else "NULL"
+    frm = ("FROM TASKPRED r JOIN TASK t ON t.task_id = r.task_id JOIN TASK p ON p.task_id = r.pred_task_id "
+           "LEFT JOIN PROJECT pp ON pp.proj_id = p.proj_id LEFT JOIN CALENDAR c ON c.clndr_id = p.clndr_id "
+           "WHERE t.proj_id = :pid"
+           f" AND t.task_type NOT IN {SUMMARY_TYPES} AND p.task_type NOT IN {SUMMARY_TYPES}"
+           + al("TASKPRED", "r") + al("TASK", "t") + al("TASK", "p"))
+    out = []
+    for kind, cond in OOS_SQL.items():
+        for r in con.execute(
+                "SELECT r.task_pred_id, r.task_id, r.pred_task_id, r.pred_type, COALESCE(r.lag_hr_cnt, 0) AS lag, "
+                "p.proj_id, pp.proj_short_name, p.task_code, p.task_name, p.status_code, p.clndr_id, "
+                f"p.act_start_date, p.act_end_date, p.early_start_date, p.early_end_date, {orig} AS orig_h, "
+                f"{HPD_SQL} AS hpd {frm} AND {cond}", {"pid": pid}):
+            out.append({"kind": kind, **{k.lower(): r[k] for k in r.keys()}})
+    out.sort(key=lambda x: x["task_pred_id"])
+    return out
+
+
+def _oos_mode(base, key: str):
+    """A copy of base scheduled with the out-of-sequence option key (OOS_MODES)."""
+    c = base.copy()
+    rl, po = OOS_MODES[key]
+    c.opts = {**base.opts, "sched_retained_logic": rl, "sched_progress_override": po}
+    c._derive()
+    return c
+
+
+def _oos_proposals(cpm, project: str, x: dict, p: dict, s: dict, lc, lag_d: float, others: int) -> list[dict]:
+    """Typical fixes of one out-of-sequence link x (predecessor p, successor s, lag calendar lc), each with the write
+    tool and arguments that would apply it and, for a link inside the project, the p6_schedule_whatif edits."""
+    pc, sc, ty = p["task_code"], s["task_code"], REL_TYPES_REV[x["pred_type"]]
+    inside = x["proj_id"] == cpm.pid
+    pproj = None if inside else x["proj_short_name"]
+    ends = {"predecessor_code": pc, "successor_code": sc, **({"predecessor_project": pproj} if pproj else {})}
+
+    def wi(op: str, **kw):
+        return [{"op": op, "predecessor_code": pc, "successor_code": sc, "current_type": ty, **kw}] if inside else None
+    out = []
+    # 1. the predecessor's progress may be missing: its actual dates, at the latest the link allows
+    act = s["act_start_date"] if LINK_TO[x["pred_type"]] == "s" else s["act_end_date"]
+    ptime = cpm._time(p)
+    latest = _shift_w(lc, act, -_h2m(x["lag"]))
+    item, what = {"task_code": pc}, None
+    if LINK_FROM[x["pred_type"]] == "f":
+        fin = ptime.prev_work_end(latest)
+        if p["act_start_date"] is None:
+            item["actual_start"] = _fmt_dt(ptime.next_work_start(_shift_w(ptime, fin, -_h2m(p["orig_h"] or 0))))
+            what = _t("its actual start and finish")
+        elif fin >= p["act_start_date"]:  # else it started after the successor's date: no finish fits
+            what = _t("its actual finish")
+        item["actual_finish"] = _fmt_dt(fin)
+    else:
+        item["actual_start"] = _fmt_dt(latest)
+        what = _t("its actual start")
+    if what is not None:
+        out.append({"fix": "record_predecessor_progress",
+                    "text": _t("If {pred} really progressed before {succ} did, record {what} (at the latest the link "
+                               "allows; replace with the real dates).", pred=pc, succ=sc, what=what),
+                    "tool": "p6_update_activities", "arguments": {"project": pproj or project, "items": [item]},
+                    "whatif": None})
+    # 2. a link type that the recorded progress satisfies
+    new = text = None
+    if x["pred_type"] in ("PR_FS", "PR_FF") and p["act_start_date"] is not None and s["act_start_date"] is not None             and s["act_start_date"] >= p["act_start_date"]:
+        lag = round(_wm(lc, p["act_start_date"], s["act_start_date"]) / 60 / cpm.lag_hpd(p, s), 2) + 0.0
+        new = ("SS", lag)
+        text = _t("Change {type} to SS with lag {lag:g} d (the offset of the actual starts) when {succ} only needs "
+                  "{pred} under way; also add an FF link (p6_add_relationships) when {succ} cannot finish before "
+                  "{pred}.", type=ty, lag=lag, pred=pc, succ=sc)
+    elif x["pred_type"] == "PR_SS" and s["status_code"] != "TK_Complete":  # completed: an FF is out of sequence too
+        new = ("FF", lag_d)
+        text = _t("Change SS to FF (lag kept) when only the finishes depend on each other: the start of {succ} no "
+                  "longer waits for {pred}.", pred=pc, succ=sc)
+    if new and not any(lk["pred"] == x["pred_task_id"] and lk["succ"] == x["task_id"]
+                       and lk["type"] == REL_TYPES[new[0]] for lk in cpm.links):
+        out.append({"fix": "change_type", "text": text, "tool": "p6_update_relationships",
+                    "arguments": {"project": project, "items": [{**ends, "current_type": ty, "rel_type": new[0],
+                                                                 "lag_days": new[1]}]},
+                    "whatif": wi("update_link", rel_type=new[0], lag_days=new[1])})
+    # 3. a positive lag holds the remaining work back under retained logic
+    if x["lag"] > 0:
+        out.append({"fix": "relax_lag",
+                    "text": _t("Remove the lag of {lag:g} d if it no longer applies: under retained logic the "
+                               "remaining work of {succ} then waits {lag:g} d less (the link stays out of sequence "
+                               "until {pred} has progressed).", lag=lag_d, pred=pc, succ=sc),
+                    "tool": "p6_update_relationships",
+                    "arguments": {"project": project, "items": [{**ends, "current_type": ty, "lag_days": 0}]},
+                    "whatif": wi("update_link", lag_days=0)})
+    # 4. the link itself may be wrong
+    out.append({"fix": "delete_link",
+                "text": _t("Delete the link if {succ} does not depend on {pred}.", pred=pc, succ=sc) if others else
+                _t("Delete the link if {succ} does not depend on {pred}: it is the only predecessor of {succ}, "
+                   "so give it another one (an open start otherwise).", pred=pc, succ=sc),
+                "tool": "p6_delete_relationships", "arguments": {"project": project, "ids": [x["task_pred_id"]]},
+                "whatif": wi("delete_link")})
+    return out
+
+
+@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+def p6_out_of_sequence(project: ProjectId, offset: Offset = 0, limit: Limit = 25) -> dict:
+    """Out-of-sequence progress with fix proposals, read only (nothing is written). Rows: the links of
+    p6_progress_check's out_of_sequence (kind FS, FS_lead, SS, FF, SF), lowest successor float first: both
+    activities (status, actual dates), rel_type, lag_d, link_allows (the date the link allows for the
+    successor's actual start, or finish for FF and SF, from the predecessor's engine dates) and
+    out_of_sequence_d (working days of the successor's calendar from its actual date to link_allows); effect:
+    the successor's early finish and total float and the predecessor's total float under each out-of-sequence
+    option (retained logic, progress override, actual dates) from this server's CPM engine in memory;
+    proposals: typical fixes (record_predecessor_progress, change_type, relax_lag, delete_link), each with
+    text, the write tool and arguments that would apply it, and whatif edits for p6_schedule_whatif. modes:
+    project finish and its delta from the current option (calendar and working days), open critical and
+    negative float counts, activities whose float changes, and for each other option the
+    p6_set_schedule_options call that selects it. method: one engine run per option for the whole project,
+    attributed to each row (not one run per link). engine: match rate against the last F9 (trusted at 0.99)."""
+    con = _connect()
+    pid = _project_id(con, project)
+    con.execute("BEGIN")
+    try:
+        oos = _oos_links(con, pid)
+        opts, src = _sched_options(con, pid)
+        base, tk = _cpm_load(con, pid) if oos else (None, None)
+    finally:
+        con.rollback()
+    state = _schedule_state(con, pid)
+    rl, po = opts.get("sched_retained_logic", "Y") != "N", opts.get("sched_progress_override", "N") == "Y"
+    cur = "both" if po and rl else "override" if po else "retained" if rl else "actual"
+    counts = {k: sum(x["kind"] == k for x in oos) for k in OOS_SQL}
+    logic = {"current": OOS_KEYS[cur], "label": OOS_TEXT[cur], "sched_retained_logic": opts.get("sched_retained_logic"),
+             "sched_progress_override": opts.get("sched_progress_override"), "source": src}
+    out = _slice([], offset, limit) if not oos else None
+    if out is not None:
+        out.update(project=project, data_date=None, logic_option=logic, counts=counts, successors=0, modes=[],
+                   method=None, engine=None, engine_version=ENGINE_VERSION, schedule_state=state, caveat=None,
+                   note=_t("No out-of-sequence link: nothing to propose."))
+        return out
+    runs = {cur: _cpm_run(base, tk)}
+    chk = _cpm_compare(base, runs[cur], state["stale"])
+    nets = {cur: base}
+    for key in OOS_MODES:
+        if key != cur:
+            nets[key] = _oos_mode(base, key)
+            runs[key] = nets[key].run()
+    order = [k for k in OOS_MODES if k in runs] + (["both"] if cur == "both" else [])
+    T, r0 = base.t, runs[cur]
+    fm, fin0 = base.finish(r0)
+    fcal = fm["cal"] if fm and fm["cal"] and not fm["cal"].error else None
+    opn = [n for n, d in T.items() if d["status_code"] != "TK_Complete" and d["task_type"] not in SUMMARY_TYPES]
+    differs = lambda a, b: (a is None) != (b is None) or (a is not None and abs(a - b) > CPM_TF_TOL_H)  # noqa: E731
+    modes = []
+    for key in order:
+        r = runs[key]
+        fin = nets[key].finish(r)[1]
+        m = {"mode": OOS_KEYS[key], "label": OOS_TEXT[key], "current": key == cur, "project_finish": _fmt_dt(fin),
+             "delta_cd": round((fin - fin0).total_seconds() / 86400, 2) + 0.0,
+             "delta_wd": None if fcal is None else round(fcal.work_days(fin0, fin), 2) + 0.0,
+             "critical": sum(bool(r[n].get("critical")) for n in opn),
+             "negative_float": sum(r[n]["tf_h"] is not None and r[n]["tf_h"] < -CPM_TF_TOL_H for n in opn),
+             "float_changed": sum(differs(r[n]["tf_h"], r0[n]["tf_h"]) for n in opn), "proposal": None}
+        if key != cur and key in OOS_MODES:
+            m["proposal"] = {"fix": "schedule_option",
+                             "text": _t("Schedule the project with {label} (P6 Tools > Schedule > Options, or this "
+                                        "call), then press F9 in P6.", label=OOS_TEXT[key]),
+                             "tool": "p6_set_schedule_options",
+                             "arguments": {"project": project, "options": dict(zip(
+                                 ("sched_retained_logic", "sched_progress_override"), OOS_MODES[key], strict=True))}}
+        modes.append(m)
+    preds: dict = {}
+    for lk in base.links + base.ext_pred:
+        preds[lk["succ"]] = preds.get(lk["succ"], 0) + 1
+    rows = []
+    for x in oos:
+        s = T[x["task_id"]]
+        p = T.get(x["pred_task_id"])
+        if p is None:  # predecessor in another project: its stored early dates, as the engine uses them
+            p = {"task_code": x["task_code"], "act_start_date": _db_dt(x["act_start_date"]),
+                 "act_end_date": _db_dt(x["act_end_date"]), "cal": base.cals.get(x["clndr_id"]),
+                 "hpd": x["hpd"], "status_code": x["status_code"]}
+            frm = _db_dt(x["early_end_date"] if LINK_FROM[x["pred_type"]] == "f" else x["early_start_date"])
+        else:
+            frm = r0[p["task_id"]]["xf" if LINK_FROM[x["pred_type"]] == "f" else "xs"]
+        p = {**p, "orig_h": x["orig_h"]}
+        lc = base._lc(p["cal"], s["cal"])
+        allows = None if frm is None else _shift_w(lc, frm, _h2m(base.eff_lag(
+            {"type": x["pred_type"], "lag": float(x["lag"])}, p, lc)))
+        to_s = LINK_TO[x["pred_type"]] == "s"
+        if to_s and allows is not None:
+            allows = base._time(s).next_work_start(allows)  # a start, as the forward pass lays it
+        act = s["act_start_date"] if to_s else s["act_end_date"]
+        by = None if allows is None or act is None else \
+            round(_wm(base._time(s), act, allows) / 60 / float(s["hpd"] or 8), 2) + 0.0
+        eff = {OOS_KEYS[k]: {"successor_finish": _fmt_dt(runs[k][s["task_id"]]["ef"]),
+                             "successor_float_d": _days(runs[k][s["task_id"]]["tf_h"], s["hpd"]),
+                             "predecessor_float_d": _days(runs[k][p["task_id"]]["tf_h"], p["hpd"])
+                             if "task_id" in p else None} for k in order}
+        rows.append({"_x": x, "_p": p, "_s": s, "_lc": lc, "kind": x["kind"], "task_pred_id": x["task_pred_id"],
+                     "predecessor": p["task_code"], "predecessor_name": x["task_name"],
+                     "predecessor_project": None if x["proj_id"] == pid else x["proj_short_name"],
+                     "predecessor_status": x["status_code"],
+                     "predecessor_actual_start": p["act_start_date"] and _fmt_dt(p["act_start_date"]),
+                     "predecessor_actual_finish": p["act_end_date"] and _fmt_dt(p["act_end_date"]),
+                     "successor": s["task_code"], "successor_name": s["task_name"], "successor_status": s["status_code"],
+                     "successor_actual_start": s["act_start_date"] and _fmt_dt(s["act_start_date"]),
+                     "successor_actual_finish": s["act_end_date"] and _fmt_dt(s["act_end_date"]),
+                     "rel_type": REL_TYPES_REV[x["pred_type"]], "lag_d": _days(x["lag"], base.lag_hpd(p, s)),
+                     "link_allows": allows and _fmt_dt(allows), "out_of_sequence_d": by, "effect": eff})
+    tf = lambda r: r["effect"][OOS_KEYS[cur]]["successor_float_d"]  # noqa: E731
+    rows.sort(key=lambda r: (tf(r) is None, tf(r) or 0, -(r["out_of_sequence_d"] or 0), r["successor"],
+                             r["predecessor"], r["task_pred_id"]))
+    out = _slice(rows, offset, limit)
+    for r in out["rows"]:
+        x, p, s, lc = (r[k] for k in OOS_ROW_KEYS)
+        r["proposals"] = _oos_proposals(base, project, x, p, s, lc, r["lag_d"], preds.get(x["task_id"], 0) - 1)
+    for r in rows:
+        for k in OOS_ROW_KEYS:
+            r.pop(k, None)
+    out.update(project=project, data_date=_fmt_dt(base.dd), logic_option=logic, counts=counts,
+               successors=len({x["task_id"] for x in oos}), modes=modes, method=_t(OOS_METHOD),
+               engine={"match_rate": chk["match_rate"], "trusted": chk["match_rate"] is not None
+                       and chk["match_rate"] >= CPM_TRUST, "open_mismatched": chk["counts"]["open_mismatched"]},
+               engine_version=ENGINE_VERSION, schedule_state=state, caveat=WHATIF_CAVEAT, note=_t(OOS_NOTE))
     return out
