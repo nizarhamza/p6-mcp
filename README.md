@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-74 tools: 42 read-only (11 of them in the Basic profile), 5 that write a file, 25 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
+75 tools: 43 read-only (11 of them in the Basic profile), 5 that write a file, 25 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -255,6 +255,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_dangling` | Open starts and open finishes, each with a suggested link to close it | Read |  |
 | `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  |
 | `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  |
+| `p6_out_of_sequence` | Out-of-sequence links with fix proposals and the effect of retained logic, progress override and actual dates on the finish and float (read only) | Read |  |
 
 **Progress and reporting**
 
@@ -374,7 +375,7 @@ back into P6. MCP for Primavera P6 works on the **P6 Professional database itsel
 
 ![Settings: tools and safety](docs/images/settings-tools.png)
 
-- **Tool profiles**: Basic (11 read-only tools, suited to small local models) or Full (all 74).
+- **Tool profiles**: Basic (11 read-only tools, suited to small local models) or Full (all 75).
 - **Writes are off by default.** With the Full profile and "Allow write operations", every write takes two calls:
   a dry run that shows the plan and returns a single-use confirmation token, then, after your explicit yes, the
   same call with that token. Deleting a project or an activity and restoring a backup also need a confirmation
@@ -656,7 +657,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-74 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+75 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**

@@ -5,6 +5,22 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Added
+
+- `p6_out_of_sequence` (read only, 75 tools): the out-of-sequence links of `p6_progress_check` with fix proposals.
+  Each row gives both activities (status, actual dates), the link type and lag, the date the link allows for the
+  successor and how many working days its progress is ahead of it, and the effect of each P6 out-of-sequence option
+  (retained logic, progress override, actual dates) on the successor's finish and float and on the predecessor's
+  float, from the CPM engine in memory. Proposals per link: record the predecessor's missing actual dates (the latest
+  the link allows), change the link type (FS to SS with the observed lag, SS to FF), remove a positive lag, delete
+  the link (with a warning when it is the successor's only predecessor); each names the write tool and arguments
+  that would apply it (`p6_update_activities`, `p6_update_relationships`, `p6_delete_relationships`) and, for links
+  inside the project, the `p6_schedule_whatif` edits that measure it alone. `modes` compares the project finish,
+  critical and negative float counts under each option and gives the `p6_set_schedule_options` call that selects
+  it. One engine run per option for the whole project (about 1.5 to 3 s on a 3,000 activity project), not one
+  run per link. Nothing is applied: the apply path comes later through the batch write tools. Existing tool
+  outputs are unchanged.
+
 ## [3.7.0] - 2026-11-30
 
 ### Added

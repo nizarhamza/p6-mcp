@@ -164,7 +164,7 @@ LIST_TOOLS = {"p6_list_projects": {}, "p6_list_eps": {}, "p6_list_wbs": {"projec
               "p6_list_calendars": {"include_exceptions": True}, "p6_lookahead": {"project": "DEMO-A"},
               "p6_milestones": {"project": "DEMO-A"}, "p6_group_summary": {"project": "DEMO-A"},
               "p6_resource_summary": {"project": "DEMO-A"}, "p6_resource_loading": {"project": "DEMO-A"},
-              "p6_calendar_check": {"project": "DEMO-A"},
+              "p6_calendar_check": {"project": "DEMO-A"}, "p6_out_of_sequence": {"project": "DEMO-A"},
               "p6_sql_select": {"sql": "SELECT * FROM TASK"}}
 
 
