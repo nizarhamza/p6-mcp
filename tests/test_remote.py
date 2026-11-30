@@ -55,7 +55,8 @@ class StubVerifier:
 # ----------------------------------------------------------------- policy
 
 EXPECTED_NEVER = {"p6_delete_activity", "p6_delete_project", "p6_eppm_push", "p6_restore_backup", "p6_shop_search",
-                  "p6_shop_get", "p6_shop_install", "p6_use_database"}
+                  "p6_shop_get", "p6_shop_install", "p6_use_database",
+                  "p6_import_progress"}  # reads a CSV or Excel file on the PC (the upload page takes an XER only)
 # file handoff (remote_allow_files, off by default): exports through a one-time download link, XER by upload_id
 EXPECTED_FILES = {"p6_export_xer", "p6_export_dashboard", "p6_export_lookahead", "p6_import_xer", "p6_inspect_xer"}
 

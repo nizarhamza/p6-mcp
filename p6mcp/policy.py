@@ -47,6 +47,7 @@ TOOL_KIND: dict[str, str] = {
     "p6_update_assignments": WRITE,
     "p6_update_udf": WRITE, "p6_update_udfs": WRITE,
     "p6_update_activity_codes": WRITE, "p6_move_activities": WRITE,
+    "p6_import_progress": WRITE,  # a progress update read from a CSV or Excel file (the p6_update_activities path)
     "p6_add_relationship": WRITE, "p6_add_relationships": WRITE,
     "p6_update_relationship": WRITE, "p6_update_relationships": WRITE, "p6_delete_relationship": WRITE,
     "p6_delete_relationships": WRITE, "p6_create_eps": WRITE, "p6_import_xer": WRITE,
@@ -142,7 +143,7 @@ def refusal(tool: str, profile: str, allow_writes: bool, shop: bool = True) -> O
 #   upload page (upload_id instead of a path). p6_import_xer stays a write (remote edits switch and p6:write).
 REMOTE_READ_SCOPE, REMOTE_WRITE_SCOPE = "p6:read", "p6:write"
 LOCAL_PATH_TOOLS = frozenset({"p6_import_xer", "p6_inspect_xer", "p6_export_xer", "p6_export_dashboard",
-                              "p6_export_lookahead"})
+                              "p6_export_lookahead", "p6_import_progress"})
 # file handoff (p6mcp.remote.files): export tool -> file extension; tools that read an uploaded XER
 REMOTE_DOWNLOAD_TOOLS = {"p6_export_xer": ".xer", "p6_export_dashboard": ".xlsx", "p6_export_lookahead": ".xlsx"}
 REMOTE_UPLOAD_TOOLS = frozenset({"p6_inspect_xer", "p6_import_xer"})

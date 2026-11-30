@@ -38,7 +38,8 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("P6 EPPM server", ["p6_eppm_projects", "p6_eppm_pull", "p6_eppm_status", "p6_eppm_discard",
                         "p6_eppm_push", "p6_eppm_schedule"]),
     ("P6 Professional on SQL Server or Oracle", ["p6_pmdb_refresh"]),
-    ("Edits (off by default)", ["p6_update_activity", "p6_update_activities", "p6_add_activities",
+    ("Edits (off by default)", ["p6_update_activity", "p6_update_activities", "p6_import_progress",
+                                "p6_add_activities",
                                 "p6_update_assignment", "p6_update_assignments",
                                 "p6_update_udf", "p6_update_udfs", "p6_update_activity_codes", "p6_move_activities",
                                 "p6_add_relationship", "p6_add_relationships",
@@ -116,6 +117,8 @@ SUMMARY = {
                        "into the local read-only copy (the server is only read)",
     "p6_update_activity": "Edits an activity: name, durations, constraint, actual dates, physical % complete",
     "p6_update_activities": "Edits many activities in one all-or-nothing change (a progress update)",
+    "p6_import_progress": "Progress update from a CSV or Excel file (actual dates, remaining duration, physical "
+                          "%), columns matched automatically or mapped, the mapping remembered per project",
     "p6_add_activities": "Creates activities with their relationships in one all-or-nothing change (F9 afterwards)",
     "p6_update_assignment": "Sets budgeted, actual or remaining units of one resource assignment",
     "p6_update_assignments": "Sets the units of many assignments in one all-or-nothing change",

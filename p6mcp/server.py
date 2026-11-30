@@ -215,6 +215,7 @@ from p6mcp.tools.writes import (  # noqa: F401  (re-exported)
     p6_add_activities,
 )
 from p6mcp.tools.writes import p6_move_activities, p6_update_activity_codes  # noqa: F401  (re-exported)
+from p6mcp.tools.progress import p6_import_progress  # noqa: F401  (re-exported)
 from p6mcp.tools.admin import (  # noqa: F401  (re-exported)
     p6_backup_database, p6_create_eps, p6_delete_project, p6_edit_log, p6_list_backups, p6_list_eps, p6_restore_backup,
     p6_set_schedule_options,

@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-75 tools: 43 read-only (11 of them in the Basic profile), 5 that write a file, 25 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
+76 tools: 43 read-only (11 of them in the Basic profile), 5 that write a file, 26 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -310,6 +310,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 |---|---|---|---|
 | `p6_update_activity` | Edits an activity: name, durations, constraint, actual dates, physical % complete | Write |  |
 | `p6_update_activities` | Edits many activities in one all-or-nothing change (a progress update) | Write |  |
+| `p6_import_progress` | Progress update from a CSV or Excel file (actual dates, remaining duration, physical %), columns matched automatically or mapped, the mapping remembered per project | Write |  |
 | `p6_add_activities` | Creates activities with their relationships in one all-or-nothing change (F9 afterwards) | Write |  |
 | `p6_update_assignment` | Sets budgeted, actual or remaining units of one resource assignment | Write |  |
 | `p6_update_assignments` | Sets the units of many assignments in one all-or-nothing change | Write |  |
@@ -576,6 +577,32 @@ project calendar shaded, the data date marked. It prints landscape on A3, fit to
 rows on every page. Options: `weeks` (default 3), `from_date`, `grid`, `critical_only`, `wbs_name_contains`,
 `code_type` / `code_value`.
 
+## Progress update from Excel or CSV
+
+Ask for example "import the progress in D:\Updates\week-48.xlsx into DEMO-A" (Full profile, writes on).
+`p6_import_progress` reads a .csv or .xlsx file with one row per activity and writes it as `p6_update_activities`
+does: a dry run first with the plan per activity, then, after your yes, one all-or-nothing change with a backup and
+one edit log entry per activity. Then press F9 in P6.
+
+- **Columns** are found from their headers, whatever the case, spaces or accents: Activity ID (a cell such as
+  "A1010 - Excavation" works too), Actual Start, Actual Finish, Remaining Duration (days of the activity calendar)
+  and Physical % Complete (or % Complete), in English, as P6's Excel export titles them, or in French (ID
+  activité, Début réel, Fin réelle, Durée restante, % physique). The header row may sit below title rows; in P6's
+  own export the column titles under the field names are used. Other headers: give `mapping`, for example
+  `{"task_code": "Code", "physical_pct": "Progress"}`. A mapping you give is remembered for the project once the
+  import is applied, and used again when next week's file has the same columns.
+- **Dates**: ISO (2026-12-31), Excel dates, 31/12/2026 or 12/31/2026 (the order is read from all the dates of the
+  file; when every date reads both ways, pass `date_order`), 31-Dec-26 (P6's " A" flag is ignored).
+- **What is written**: empty cells and values equal to the database change nothing. Rows that cannot apply are
+  listed under `skipped` with the reason (empty row, unknown Activity ID, the same activity twice, a completed
+  activity with a remaining duration, a finish before the start). A value that cannot be read (a date such as
+  "TBD", hours instead of days, a percent above 100, an actual date after the data date without
+  `allow_after_data_date`) stops the whole import, with the row named. Up to 500 changed activities per file.
+- **Not written**: Duration, Activity and Units % Complete, suspend, resume and expected finish dates are listed
+  under `unsupported`: the activity edit path does not write them.
+- On a P6 EPPM working copy the import is a local edit like `p6_update_activities` (then `p6_eppm_push`). Remote
+  clients (claude.ai, ChatGPT) cannot use it: the file must be on the PC.
+
 ## XER-only mode
 
 Under **Database > Data source**, choose **XER files only**, add one or more XER files and click **Load and
@@ -657,7 +684,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-75 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+76 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**
