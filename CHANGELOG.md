@@ -117,8 +117,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   Credential Manager, which runs in the xdist group `credential_store` (with the supervisor test that reads a real
   token), with names of its own and a short retry on each step: the real store was intermittent under four
   workers.
-- Shorter tool definitions: the full tool list is 147,750 bytes of compact JSON instead of 160,205 (74 tools,
-  full profile, writes on). The two-step write flow is one short sentence per write tool plus the `dry_run`
+- Shorter tool definitions: the 74 tools of 3.7.0 now take 147,750 bytes of compact JSON instead of 160,205 (full
+  profile, writes on); with the four new 3.8.0 tools the list is 78 tools and 157,520 bytes. The two-step write flow is one short sentence per write tool plus the `dry_run`
   description; the singular write tools point to their batch tool, which now holds the rules; the long reference
   text of the health check, what-if and risk tools moved to `explain=True`; shared parameter descriptions are
   shorter. No argument lost its description.

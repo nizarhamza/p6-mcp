@@ -661,7 +661,7 @@ def p6_import_progress(project: ProjectId, path: str, mapping: Optional[Progress
                        sheet: Optional[str] = None, date_order: DateOrder = "auto",
                        allow_after_data_date: bool = False, confirm: bool = False) -> dict:
     """Progress update from a CSV or Excel file (.csv, .xlsx; path on this PC), one row per activity, written as
-    p6_update_activities writes it (one transaction, all or nothing; dry run unless confirm=True). Columns are
+    p6_update_activities writes it (one transaction, all or nothing). Columns are
     matched from their headers (English, P6's column titles, French): Activity ID (cells 'A1010 - Name' too),
     Actual Start, Actual Finish, Remaining Duration (days of the activity calendar), Physical % Complete (or
     % Complete). mapping={field or P6 title: header} overrides (fields task_code, actual_start, actual_finish,
