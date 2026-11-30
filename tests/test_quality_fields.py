@@ -108,10 +108,11 @@ def test_snapshots_carry_weighted_score_and_engine_version(p6):
 
 
 def test_milestones_codes_and_constraint_fields(p6):
-    r = p6.call("p6_milestones", project="DEMO-A")
+    r = p6.call("p6_milestones", project="DEMO-A", detail="full")
     assert r["not_found"] == [] and [x["task_code"] for x in r["rows"]] == ["A1000", "A1050"]
     done, fin = r["rows"]
-    assert (done["float_origin_type"], done["float_origin_explanation"], done["predecessor_count"]) == (None, None, 0)
+    assert (done.get("float_origin_type"), done.get("float_origin_explanation"), done["predecessor_count"]) == (
+        None, None, 0)
     fo = p6.call("p6_float_origin", project="DEMO-A", task_code="A1050")
     assert (fin["float_origin_type"], fin["float_origin_explanation"]) == (fo["origin"]["type"], fo["explanation"])
     assert (fin["predecessor_count"], fin["hard_constraint"], fin["vs_constraint_wd"]) == (1, False, None)
@@ -147,7 +148,7 @@ def test_compare_float_before_and_after(p6):
         5.0, 0.0, -5.0)
     assert by["A1060"]["tf_delta_d"] == 15.0
     assert (by["A1020"]["critical_before"], by["A1020"]["critical_after"]) == (False, True)
-    assert by["A1000"]["critical_after"] is False and by["A1000"]["tf_delta_d"] is None  # completed: no float
+    assert by["A1000"]["critical_after"] is False and by["A1000"].get("tf_delta_d") is None  # completed: no float
     s = e["summary"]["activities"]
     open_ = [r for r in rows if r["change"] == "matched" and r["status"] != "TK_Complete"]
     assert s["float_eroded"] == sum(r["tf_delta_d"] < 0 for r in open_) == 5

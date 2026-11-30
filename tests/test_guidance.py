@@ -33,9 +33,12 @@ def _head_instructions() -> str:
 # ----------------------------------------------------------------- instructions
 
 def test_default_instructions_are_unchanged():
-    # 3.6.0: p6_add_activities creates activities, so the "planned" line names it (the only change since fba4211)
+    # 3.6.0: p6_add_activities creates activities, so the "planned" line names it
     head = _head_instructions().replace("new activities only come from p6_import_xer.",
                                         "new activities come from p6_add_activities or p6_import_xer.")
+    # 4.0 (B5): brief rows by default, said once here
+    head = head.replace("fields= trims activity rows.", "Rows leave null values out (an absent key means null): "
+                        "detail='full' gives every key, fields= keeps the keys named.")
     assert instructions.build(None) == instructions.build(config.DEFAULTS) == head
 
 

@@ -162,7 +162,7 @@ ActField = Literal["task_code", "task_name", "status_code", "task_type", "wbs_na
                    "orig_dur_d", "rem_dur_d", "total_float_d", "free_float_d", "float_path", "float_path_order"]
 ActFields = Annotated[list[ActField], Field(description="Fields to return (task_code always first); default all.")]
 Detail = Literal["full", "brief"]  # rows with every key (fixed shape), or without the null values
-DetailArg = Annotated[Detail, Field(description="brief: rows without their null values; full (default): every key.")]
+DetailArg = Annotated[Detail, Field(description="brief (default): rows without null values; full: every key.")]
 Explain = Annotated[bool, Field(description="True: also return the fixed texts in words (see the description).")]
 RowFields = Annotated[list[str], Field(description="Row keys to keep (ID keys always kept); default all.")]
 ACT_FIELDS: tuple[str, ...] = get_args(ActField)

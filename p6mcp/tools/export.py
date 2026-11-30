@@ -36,21 +36,14 @@ def p6_export_dashboard(project: ProjectId, path: str, baseline: Optional[Projec
                         company: Optional[str] = None, colors: Optional[str] = None,
                         trend: Optional[TrendProjects] = None, overwrite: bool = False) -> dict:
     """Write an Excel project controls dashboard to path (.xlsx in an existing folder; an existing file only with
-    overwrite=True; the database is never written). Sheets: Dashboard (one A3 page, protected: cards for overall
-    progress, critical and delayed activities, schedule variance, forecast completion, remaining duration and late
-    milestones; S-curve, finish variance by level 1 WBS, WBS progress (levels 1 and 2) against the baseline,
-    milestones, critical and delayed activities), Schedule Overview (every activity by WBS with baseline, current
-    and actual dates, % complete, labor units and durations, folded to WBS level 2), Critical Path (the float paths
-    of the last F9; without them, total float up to near_critical_days) and Reports (DCMA 14, sources, definitions).
-    Status: Critical (project definition), Delayed (more than near_critical_days working days after the baseline
-    finish), At risk (later by up to that), On track. Values of the last F9: reschedule in P6 first. baseline=
-    Project ID (default the project baseline); baseline_dates 'planned' (default) or 'current'; baseline dates come
-    from the baseline activities with the same Activity ID. milestones= Activity IDs (default every milestone, at
-    most 30). Slip and variance in working days. prepared_by and revision go under the title; company (sidebar) and
-    colors ('primary,accent' in hex) apply to this export only. trend= the Project IDs of earlier updates of the same
-    job adds a Trend sheet (as p6_trend, with forecast finish, progress and SPI charts and the milestones by update).
-    The result gives the 7 card values (cards), the failing DCMA checks (dcma_failed) and, with trend=, trend
-    {updates, projects}."""
+    overwrite=True; the database is never written). Sheets: Dashboard (one protected A3 page of cards and charts),
+    Schedule Overview, Critical Path (float paths of the last F9, else total float up to near_critical_days),
+    Reports (DCMA 14, definitions). Status: Critical (project definition), Delayed (finish over near_critical_days
+    working days after the baseline), At risk (later by up to that), On track. Reschedule in P6 first. baseline=
+    Project ID (default the project baseline), matched by Activity ID; baseline_dates 'planned' (default) or
+    'current'. milestones= Activity IDs (default all, at most 30). Variance in working days. prepared_by and
+    revision go under the title; company and colors ('primary,accent' hex) apply to this export only. trend= earlier
+    updates' Project IDs adds a Trend sheet (as p6_trend). Result: cards (7 values), dcma_failed, trend."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {choices}", choices=list(get_args(BaselineDates))))
     if period not in get_args(Period):

@@ -110,23 +110,15 @@ def p6_list_calendars(project: Optional[ProjectId] = None, name_contains: Option
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_calendar_check(project: ProjectId, kinds: Optional[CalCheckKinds] = None, from_year: Optional[Year] = None,
                       to_year: Optional[Year] = None, offset: Offset = 0, limit: Limit = 100) -> dict:
-    """Checks the calendars a project uses (its project calendar, its activities' calendars, the calendars of its
-    assigned resources, and their base calendars), one page of findings: {total, offset, returned, next_offset,
-    rows, project, span, calendars, counts, by_severity, schedule_state, note}. Kinds, by severity:
-    error: calendar_missing (a calendar id that no calendar has, or activities without one), unreadable
-    (calendar data that cannot be read: no working time), base_missing, no_working_time (no work in the span),
-    rsrc_dep_no_calendar (open resource dependent activity with an assigned resource without a usable calendar:
-    one row per activity); warning: project_holiday_worked (a holiday of the project calendar, on a weekday it
-    works, that another used calendar works), holiday_not_in_project (a holiday of another used calendar that the
-    project calendar works), no_exceptions_in_year (a year of the span without any exception date),
-    day_hours_stale (hours per day differ from the work week's day hours); info: week_hours_stale (stored week
-    hours differ from the work week), work_week_differs (work week other than the project calendar's). Span:
-    whole years from the data date (else the project start) to the project finish (scheduled finish, else the
-    latest activity finish), at most 10 years; from_year / to_year override it. Rows: kind, severity, clndr_id,
-    calendar, calendar_type, roles (project, activity, resource, base), date, year, task_code, task_name, detail,
-    activities (activities of the project on that calendar), resource_assignments (assignments of the project
-    whose resource uses it). calendars lists the calendars checked with their counts and findings. counts and
-    by_severity cover every kind, whatever kinds= keeps. Order: severity, kind, calendar, date or year, Activity ID."""
+    """Checks the calendars a project uses (project, activity, assigned resource and base calendars), one page of
+    findings; also span, calendars (checked, with counts), counts and by_severity (every kind, whatever kinds=
+    keeps). Errors: calendar_missing, unreadable, base_missing, no_working_time (in the span), rsrc_dep_no_calendar
+    (open resource dependent activity whose resource lacks a usable calendar). Warnings: project_holiday_worked (a
+    project holiday on a working weekday that another used calendar works), holiday_not_in_project (another
+    calendar's holiday the project calendar works), no_exceptions_in_year, day_hours_stale (hours per day differ
+    from the work week). Info: week_hours_stale, work_week_differs (from the project calendar's). Span: whole years
+    from the data date (else project start) to the project finish, at most 10; from_year / to_year override it.
+    Rows: kind, severity, calendar, roles, date or year, activity, detail. Order: severity, kind, calendar, date."""
     want = list(CAL_CHECK_KINDS) if kinds is None else list(dict.fromkeys([kinds] if isinstance(kinds, str) else kinds))
     bad = [k for k in want if k not in CAL_CHECK_KINDS]
     if bad or not want:

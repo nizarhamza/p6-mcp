@@ -181,13 +181,13 @@ def test_status_and_fragnet_type_take_names(p6):
 
 # ----------------------------------------------------------------- B4: days by default, hours with explain=True
 
-HOUR_TOOLS = [
-    ("p6_get_activity", {"task_code": "A1020"}, ("lag_h",)),
-    ("p6_get_relationships", {"task_code": "A1020"}, ("lag_h",)),
-    ("p6_critical_path", {}, ("threshold_h",)),
+HOUR_TOOLS = [  # detail="full": the keys are there even when null
+    ("p6_get_activity", {"task_code": "A1020", "detail": "full"}, ("lag_h",)),
+    ("p6_get_relationships", {"task_code": "A1020", "detail": "full"}, ("lag_h",)),
+    ("p6_critical_path", {"detail": "full"}, ("threshold_h",)),
     ("p6_project_summary", {}, ("threshold_h",)),
-    ("p6_driving_path", {"activity": "A1060"}, ("gap_h", "tolerance_h")),
-    ("p6_float_origin", {"task_code": "A1020"}, ("tolerance_h",)),
+    ("p6_driving_path", {"activity": "A1060", "detail": "full"}, ("gap_h", "tolerance_h")),
+    ("p6_float_origin", {"task_code": "A1020", "detail": "full"}, ("tolerance_h",)),
 ]
 
 
@@ -205,6 +205,11 @@ def test_hour_fields_only_with_explain(p6, tool, kw, hours):
     both = _keys(p6.call(tool, project="DEMO-A", explain=True, **kw))
     assert not days & set(hours) and set(hours) <= both
     assert {h[:-2] + "_d" for h in hours} <= days  # each hour field has its day field by default
+
+
+def test_brief_rows_keep_the_hours_asked_for(p6):
+    act = p6.call("p6_get_activity", project="DEMO-A", task_code="A1020", explain=True)
+    assert act["predecessors"] and all("lag_h" in r and "direction" not in r for r in act["predecessors"])
 
 
 def test_threshold_and_tolerance_in_days(p6):

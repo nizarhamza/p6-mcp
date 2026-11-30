@@ -45,31 +45,16 @@ from p6mcp.core.props import _sched_options
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_cpm_validate(project: ProjectId, offset: Offset = 0, limit: Limit = 50) -> dict:
-    """Run this server's CPM engine on the unchanged network and compare it with P6's last F9: early
-    start and finish, late start and finish and total float of every open activity (completed ones:
-    early dates; their late dates, unused by float, are counted apart). match_rate = share of open
-    activities identical on all five (dates within a minute, float within 3 minutes); trusted when it
-    is at least 0.99 (p6_schedule_whatif and the DCMA critical path test rely on it). Page of
-    mismatched activities: differences (stored, engine), differences_text (the same in words),
-    probable_cause, cause_class, evidence (every finding on the activity), inherited_from (the mismatched
-    neighbour whose difference it inherits, with its class) and context: the inputs both used (activity
-    type, status, calendar with work week and the non-work days within 10 working days of the differing
-    date, constraints, actual dates, remaining and original duration, suspend, resume, expected finish;
-    predecessors with type, lag, lag calendar, drives_stored and drives_engine; successors with
-    controls_stored / controls_engine when a late date differs). cause_class: stale_f9 (the activity, its
-    links, assignments or calendar, a linked activity of another project, the scheduling options, deleted
-    rows or this server's writes changed after the last F9: the stored dates are out of date, not wrong),
-    data (invalid input: actual dates after the data date or out of order, status against actuals, out of
-    sequence progress, missing or unreadable calendar, unreadable date, constraint without a date, no F9
-    recorded), engine (same inputs, another result: the rule is named), unknown (never guessed);
-    cause_counts per class. stale_f9 / stale_f9_detail: whether anything changed after the last F9 (update
-    dates compared from last_schedule_date + 5 min, or from the end of the project's XER import into this
-    database), with counts and a note: press F9 in P6 or use a frozen copy before trusting the comparison.
-    project_context: data date, last F9, must finish, project calendar and the scheduling options in force.
-    A page ends early (page_note, next_offset) past about 150 KB. other_fields: free float, longest path flag
-    and float path (when multiple float paths are on) of open activities, engine against stored, outside
-    match_rate. rules: what the engine models; engine_version: version of its date, calendar and float
-    rules. Read only."""
+    """Compare this server's CPM engine on the unchanged network with P6's last F9: early and late start and finish
+    and total float of open activities (completed: early dates). match_rate = share of open activities identical on
+    all five (dates within a minute, float within 3 minutes); trusted at >= 0.99 (p6_schedule_whatif and DCMA
+    critical_path_test need it). Page of mismatched activities: differences (stored, engine; also as text),
+    probable_cause, cause_class, evidence, inherited_from (the neighbour it inherits from), context (the inputs).
+    cause_class: stale_f9 (changed after the last F9: dates out of date, not wrong), data (invalid input), engine
+    (same inputs, another result: rule named), unknown (never guessed); cause_counts. stale_f9 / _detail: what
+    changed since (press F9 or use a frozen copy before trusting it). Also project_context, other_fields (free
+    float, longest path, float path; not in match_rate), rules, engine_version. Pages end early (page_note) past
+    about 150 KB."""
     offset, limit = _check_page(offset, limit)
     con = _connect()
     pid = _project_id(con, project)
@@ -701,19 +686,15 @@ def _oos_proposals(cpm, project: str, x: dict, p: dict, s: dict, lc, lag_d: floa
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_out_of_sequence(project: ProjectId, offset: Offset = 0, limit: Limit = 25) -> dict:
-    """Out-of-sequence progress with fix proposals, read only (nothing is written). Rows: the links of
-    p6_progress_check's out_of_sequence (kind FS, FS_lead, SS, FF, SF), lowest successor float first: both
-    activities (status, actual dates), rel_type, lag_d, link_allows (the date the link allows for the
-    successor's actual start, or finish for FF and SF, from the predecessor's engine dates) and
-    out_of_sequence_d (working days of the successor's calendar from its actual date to link_allows); effect:
-    the successor's early finish and total float and the predecessor's total float under each out-of-sequence
-    option (retained logic, progress override, actual dates) from this server's CPM engine in memory;
-    proposals: typical fixes (record_predecessor_progress, change_type, relax_lag, delete_link), each with
-    text, the write tool and arguments that would apply it, and whatif edits for p6_schedule_whatif. modes:
-    project finish and its delta from the current option (calendar and working days), open critical and
-    negative float counts, activities whose float changes, and for each other option the
-    p6_set_schedule_options call that selects it. method: one engine run per option for the whole project,
-    attributed to each row (not one run per link). engine: match rate against the last F9 (trusted at 0.99)."""
+    """Out-of-sequence progress with fix proposals, read only. Rows: the out-of-sequence links of p6_progress_check,
+    lowest successor float first: both activities, rel_type, lag_d, link_allows (the successor's actual start, or
+    finish for FF and SF, that the link allows from the predecessor's engine dates), out_of_sequence_d (working days
+    of the successor's calendar from its actual date to link_allows); effect: successor early finish and float and
+    predecessor float under each out-of-sequence option (retained logic, progress override, actual dates), from this
+    server's CPM engine in memory; proposals: typical fixes, each with the write tool and arguments that apply it,
+    and whatif edits for p6_schedule_whatif. modes: per option, project finish and its delta (calendar and working
+    days), critical and negative float counts, float changes and the p6_set_schedule_options call that selects it.
+    engine: match rate against the last F9 (trusted at 0.99)."""
     con = _connect()
     pid = _project_id(con, project)
     con.execute("BEGIN")

@@ -49,30 +49,16 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
                         dates: Optional[BaselineDates] = None, min_variance_days: NonNegDays = 0,
                         offset: Offset = 0, limit: Limit = 50, explain: Explain = False,
                         baseline_dates: BaselineDates = "current", fields: Optional[RowFields] = None,
-                        detail: DetailArg = "full") -> dict:
-    """Compare a project with another project or baseline (other=; default: the project baseline),
-    activities matched by Activity ID, links by (predecessor, successor, type, predecessor project).
-    summary (whole projects): activities matched, added (only in project), removed (only in other),
-    finishing later or earlier (finish = actual, else early; baseline_dates='planned' takes the other's
-    planned finish), average and maximum variance in calendar days, status, original duration and
-    name changes; relationships added, removed and with a changed lag; project data date and finish
-    dates; slip_causes counts the matched activities per slip_cause (slip_cause_unknown: no readable
-    calendar or a date missing). Then one page of section: 'activities' (added and removed first, then
-    by absolute variance; matched ones only from min_variance_days calendar days; name = the project's
-    activity name, the other's for a removed activity; start and finish =
-    actual, else early; variance_cd in calendar days, variance_wd in working days of the activity's
-    calendar; start_variance_wd + duration_delta_wd = variance_wd (start-to-finish span in working days
-    of the same calendar); slip_cause late_start, longer_duration, late_start_and_longer_duration,
-    on_time or earlier; total_float_before_d (other) and total_float_after_d (project), tf_delta_d =
-    after - before, critical_before and critical_after: open and critical under each project's own
-    definition, None where the activity is missing) or 'relationships' (added, removed, lag_changed;
-    pred_name and succ_name of the project, of the other one for a removed link; lag days under each
-    project's lag rule). summary.activities also counts, over the matched activities open in the project
-    (LOE and WBS summary left out), float_eroded (total float lower than in other by more than 3 minutes),
-    became_critical and no_longer_critical (critical = open and critical under each project's own
-    definition, as p6_critical_path); explain=True adds lag_h and other_lag_h (hours) to relationship rows, and float_definition, the same in words with both
-    definitions, and the schedule_state note. fields= keeps the change and ID keys (task_code, or pred_code,
-    succ_code, type) and the keys named; detail='brief' drops null values."""
+                        detail: DetailArg = "brief") -> dict:
+    """Compare a project with another (other=, default its baseline): activities matched by Activity ID, links by
+    (predecessor, successor, type, predecessor project). summary: activities matched, added (only in project),
+    removed (only in other), later, earlier, changed; links added, removed, lag changed; slip_causes; float_eroded
+    (float lower by over 3 minutes), became_critical, no_longer_critical (open matched activities, LOE and WBS
+    summary left out; each project's own critical definition). Then a page of section: 'activities' (added and
+    removed first, then by absolute variance from min_variance_days; dates actual else early,
+    baseline_dates='planned' takes the other's planned finish; variance_cd calendar days, variance_wd working days
+    of the activity's calendar = start_variance_wd + duration_delta_wd, positive = later; before = other, after =
+    project) or 'relationships' (added, removed, lag_changed). explain=True adds lag hours and float_definition."""
     if section not in get_args(CompareSection):
         raise ValueError(_t("section must be one of {values}", values=list(get_args(CompareSection))))
     dates = _dep.pick("baseline_dates", baseline_dates, "dates", dates, "current")
@@ -213,31 +199,23 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
 def p6_update_integrity(project: ProjectId, other: ProjectId, flag: Optional[IntegrityFlag] = None,
                         near_critical_days: NonNegDays = 10, sample_size: Optional[SampleSize] = None,
                         offset: Offset = 0, limit: Optional[Limit] = None, explain: Explain = False,
-                        fields: Optional[RowFields] = None, detail: DetailArg = "full") -> dict:
+                        fields: Optional[RowFields] = None, detail: DetailArg = "brief") -> dict:
     """Integrity review of a schedule update against the previous update (other = its Project ID): the changes
     reviewers question. The flags are questions to raise with whoever submitted the update, not proof of
-    manipulation (caveat says so). Activities are matched by Activity ID and links by (predecessor,
-    successor, type, predecessor project), as p6_compare_projects; before = other, after = project; open = not
-    completed, LOE and WBS summary left out; critical = each project's own definition. flags (each {count,
-    sample: limit rows (default 10) from offset, with before / after values}; explain=True adds definition, the flag in
-    words, here and in result, and the schedule_state note): open_end_to_finish,
-    negative_float_cleared_by_constraint, must_finish_moved, actuals_changed, duration_cut (with critical:
-    those critical before), links_removed_on_critical (successor critical or within near_critical_days of total
-    float before), rel_type_or_lag_changed, schedule_options_changed, calendars_changed,
-    deleted_in_progress_or_critical, data_date (raised when it did not advance). summary: count per flag;
-    raised: the flags with a count; data_date {before, after, delta_cd, advanced}; must_finish {before,
-    after, delta_cd, delta_wd (working days of the project calendar)}. flag= returns that flag's rows as a page
-    {total, offset, returned, next_offset, rows} (limit default 100) with result {count}. fields= keeps the ID
-    keys (task_code, pred_code, succ_code, kind, item, option, field, change) and the keys named; detail='brief'
-    drops null values. DCMA counts before and after: p6_health_check on other, then p6_health_check(project,
-    compare_with=<snapshot id of other>). Values of each project's last F9; read only."""
+    manipulation (caveat says so). Matching as p6_compare_projects; before = other, after = project; open = not
+    completed, LOE and WBS summary left out; critical = each project's own definition. flags: each {count, sample of
+    limit rows (default 10) from offset}; links_removed_on_critical: successor critical or within near_critical_days
+    of float before; data_date is raised when it did not advance. summary (count per flag), raised, data_date,
+    must_finish (delta_wd: project calendar). flag= returns that flag's rows as a page (limit default 50) with
+    result {count}. explain=True adds each flag's definition. DCMA before and after: p6_health_check on other, then
+    p6_health_check(project, compare_with=<snapshot id of other>). Read only."""
     if flag is not None and flag not in INTEGRITY_FLAGS:
         raise ValueError(_t("flag must be one of {INTEGRITY_FLAGS}", INTEGRITY_FLAGS=list(INTEGRITY_FLAGS)))
     near = _num(near_critical_days)
     if near is None or near < 0:
         raise ValueError(_t("near_critical_days must be 0 or more"))
     if flag:
-        offset, limit = _check_page(offset, _dep.pick("limit", limit, "sample_size", sample_size, 100))
+        offset, limit = _check_page(offset, _dep.pick("limit", limit, "sample_size", sample_size, 50))
     else:
         offset, size = _sample_args(sample_size, offset, limit, 10)
     flds, brief = _row_fields(fields, INTEGRITY_ROW), _brief_on(detail)

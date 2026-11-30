@@ -55,7 +55,7 @@ def test_every_seeded_change_is_flagged(demo):
     assert neg[code]["total_float_before_d"] < 0 <= neg[code]["total_float_after_d"]
     # its predecessor (the delivery) took its negative float from that constraint
     assert neg["PRC-AUX-1060"]["source"] == code and "source of its float" in neg["PRC-AUX-1060"]["cause"]
-    must = [x for x in neg.values() if x["source"] == "must finish by"]
+    must = [x for x in neg.values() if x.get("source") == "must finish by"]
     assert len(must) == 4 and all(x["total_float_before_d"] < 0 <= x["total_float_after_d"] for x in must)
     assert f["must_finish_moved"] == [{"before": "2027-08-02 17:00:00", "after": "2027-08-16 17:00:00",
                                        "delta_cd": 14.0, "delta_wd": float(CH["must_finish_wd_earlier"])}]

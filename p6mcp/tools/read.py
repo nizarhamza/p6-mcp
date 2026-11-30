@@ -90,20 +90,15 @@ def p6_list_projects(include_baselines: bool = False, exclude_templates: bool = 
 def p6_list_wbs(project: ProjectId, parent: Optional[str] = None, max_depth: Optional[Depth] = None,
                 rollups: bool = True, baseline: Optional[ProjectId] = None, offset: Offset = 0,
                 limit: Limit = 100) -> dict:
-    """WBS tree in P6 order (each node before its children), one page: {total, offset, returned,
-    next_offset, rows, root}. Row: wbs_id, parent_wbs_id, depth (project node 0), wbs_code (as P6
-    shows it, e.g. 'PRJ.5.1'), wbs_short_name, wbs_name, children (direct), and with rollups=True
-    the rollup of its whole subtree: activities, open (not completed, LOE and WBS summary left
-    out), not_started, in_progress, completed, min_tf_d and negative_float (open activities, days
-    of each calendar), start, finish (actual, else
-    early), budget_units, actual_units (labor plus nonlabor), units_pct (actual / at completion, as
-    P6 Units % Complete) and bl_planned_pct: baseline planned units at the data date / baseline budget
-    units of the subtree, x 100 (the baseline's labor and nonlabor assignments placed by the Activity ID
-    of the current activities, linear between their planned dates as p6_progress_curve and the
-    dashboard; None without a baseline, a data date or baseline units). baseline= a Project ID (default:
-    the project baseline); the result says which one (baseline). parent= starts at that WBS code, full
-    or relative to the project node ('5.1'); max_depth counts levels below the start node. root repeats
-    the start node (unplaced = activities outside the tree, when it is the project node)."""
+    """WBS tree in P6 order (each node before its children), one page; also root (the start node; unplaced =
+    activities outside the tree). Row: ids, depth (project node 0), wbs_code as P6 shows it ('PRJ.5.1'), names,
+    children, and with rollups=True its whole subtree: activity counts by status, open (LOE and WBS summary left
+    out), min_tf_d and negative_float of open activities, start and finish (actual, else early), budget_units and
+    actual_units (labor plus nonlabor), units_pct (P6 Units % Complete) and bl_planned_pct (baseline planned units
+    at the data date / baseline budget units x 100, matched by Activity ID, linear between planned dates as
+    p6_progress_curve; None without a baseline, data date or units). baseline= a Project ID (default the project
+    baseline; the result names it). parent= starts at that WBS code, full or relative ('5.1'); max_depth counts
+    levels below it."""
     if max_depth is not None and int(max_depth) < 0:
         raise ValueError(_t("max_depth must be 0 or more"))
     con = _connect()
@@ -201,7 +196,7 @@ def p6_query_activities(
     fields: Optional[ActFields] = None,
     offset: Offset = 0,
     limit: Limit = 50,
-    detail: DetailArg = "full",
+    detail: DetailArg = "brief",
 ) -> dict:
     """Search activities, one page {total, offset, returned, next_offset, rows} ordered by start (actual, else
     early) then Activity ID. Dates YYYY-MM-DD (finish_before includes that day). wbs_name_contains matches the name
@@ -211,8 +206,7 @@ def p6_query_activities(
     short name ('MEC': every match) or name, with child codes unless include_child_codes=False; code_filter tells
     what matched. fields= keeps task_code plus the fields named, for smaller pages. udf_filter: UDF conditions (labels
     as p6_list_udfs shows them), all to hold; a date alone covers the whole day; udf_filter (info) tells what was
-    used. udfs: labels added to each row as udfs {label: value} (None when empty). detail='brief' drops the null
-    values of the rows (fields= still applies; udfs kept whole)."""
+    used. udfs: labels added to each row as udfs {label: value} (None when empty; kept whole in brief rows)."""
     status = _name_arg("status", status, STATUSES)
     row_fn = _act_row(fields, detail)
     if isinstance(udfs, str):
@@ -266,7 +260,7 @@ def p6_query_activities(
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg = "full",
+def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg = "brief",
                     explain: Explain = False) -> dict:
     """Full detail of one activity: the list fields (see p6_query_activities), secondary
     constraint, remaining, expected, suspend and resume dates, calendar (hours_per_day converts
@@ -274,8 +268,8 @@ def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg
     (first 50 of each, with predecessor_count / successor_count; page further with
     p6_get_relationships), assignments (resource and role, quantities and costs as stored),
     activity codes, UDFs and notebooks (first 50 of each), lag_rule and schedule_state.
-    detail='brief' leaves the null values out of the activity and of its list rows, and drops from the
-    links direction (the list says it) and other_project when it is this project. Link lags in days (lag_d);
+    Brief (default): no null values in the activity and its list rows, and the links without direction (the list
+    says it) and without other_project when it is this project. Link lags in days (lag_d);
     explain=True adds lag_h (hours)."""
     brief = _brief_on(detail)
     con = _connect()
@@ -299,7 +293,7 @@ def p6_get_activity(project: ProjectId, task_code: ActivityId, detail: DetailArg
     out["schedule_state"] = _schedule_state(con, t["proj_id"])
     if brief:
         for key in ("predecessors", "successors"):
-            out[key] = [{k: v for k, v in r.items() if k not in ("direction", "lag_h")
+            out[key] = [{k: v for k, v in r.items() if k != "direction"
                          and not (k == "other_project" and v == project)} for r in out[key]]
         out = {k: [_brief(r) if isinstance(r, dict) else r for r in v] if isinstance(v, list) else v
                for k, v in _brief(out).items()}
@@ -382,12 +376,12 @@ REL_ROW = ("direction", "task_pred_id", "other_code", "other_name", "other_proje
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_get_relationships(project: ProjectId, task_code: ActivityId, direction: Direction = "both",
-                         offset: Offset = 0, limit: Limit = 100, fields: Optional[RowFields] = None,
-                         detail: DetailArg = "full", explain: Explain = False) -> dict:
+                         offset: Offset = 0, limit: Limit = 50, fields: Optional[RowFields] = None,
+                         detail: DetailArg = "brief", explain: Explain = False) -> dict:
     """Relationships of an activity, one page: {total, offset, returned, next_offset, rows, lag_rule}.
     direction: pred, succ or both. Lag in days (lag_d; explain=True adds lag_h in hours); lag_rule tells which
     calendar converts lag days (project schedule option, predecessor calendar by default). fields= keeps
-    task_pred_id and the keys named; detail='brief' drops null values."""
+    task_pred_id and the keys named."""
     if direction not in get_args(Direction):
         raise ValueError(_t("direction must be pred, succ or both"))
     flds, brief = _row_fields(fields, REL_ROW), _brief_on(detail)
@@ -403,20 +397,16 @@ def p6_get_relationships(project: ProjectId, task_code: ActivityId, direction: D
 def p6_critical_path(project: ProjectId, mode: CpMode = "project", float_threshold_days: Optional[float] = None,
                      include_completed: bool = False, fields: Optional[ActFields] = None,
                      min_float_days: Optional[float] = None, offset: Offset = 0, limit: Limit = 50,
-                     detail: DetailArg = "full", explain: Explain = False) -> dict:
-    """Critical activities of the last P6 schedule run (F9), one page: {total, offset, returned,
-    next_offset, rows, definition, mode_used, threshold_d (the project's total float threshold in days of the
-    project calendar; explain=True adds threshold_h, as P6 stores it), counts, schedule_state, note}.
-    mode: project (default) follows the project setting (total float <= its hours threshold, or
-    longest path); total_float uses that hours threshold; longest_path uses P6's driving path flag.
-    float_threshold_days forces total float <= that many days (not with longest_path); min_float_days
-    keeps only total float > that many days (days of each activity's calendar, not with longest_path):
-    min_float_days=0 with float_threshold_days=10 lists the near critical activities. LOE and WBS
-    summary activities are left out (even when P6 flags them), completed ones too unless
-    include_completed=True. Order: total float then start, or float path order for the longest
-    path. counts (open activities except LOE and WBS summary, any page): open, total_float,
-    longest_path, negative_float; excluded_summary = LOE and WBS summary activities that meet the
-    definition and the status filter but are not listed. fields= and detail= as in p6_query_activities."""
+                     detail: DetailArg = "brief", explain: Explain = False) -> dict:
+    """Critical activities of the last F9, one page; also definition, mode_used, threshold_d (the project's total
+    float threshold in project calendar days; explain=True adds threshold_h), counts, schedule_state, note. mode:
+    project (default: the project setting, total float <= its threshold or longest path), total_float (that
+    threshold) or longest_path (P6's driving path flag). float_threshold_days forces total float <= that;
+    min_float_days keeps total float > that (neither with longest_path): min_float_days=0 with
+    float_threshold_days=10 lists the near critical activities. LOE and WBS summary are left out (even when P6 flags
+    them), completed ones unless include_completed=True. Order: total float then start, or float path order. counts
+    (open activities, every page): open, total_float, longest_path, negative_float, excluded_summary (LOE and WBS
+    summary meeting the definition, not listed). fields= as in p6_query_activities."""
     row_fn = _act_row(fields, detail)
     con = _connect()
     pid = _project_id(con, project)
@@ -467,7 +457,7 @@ def p6_critical_path(project: ProjectId, mode: CpMode = "project", float_thresho
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_float_paths(project: ProjectId, path: Optional[PathNo] = None, include_completed: bool = False,
                    fields: Optional[ActFields] = None, offset: Offset = 0, limit: Limit = 50,
-                   detail: DetailArg = "full") -> dict:
+                   detail: DetailArg = "brief") -> dict:
     """Float paths of the last P6 schedule run (Schedule Options, multiple float paths), one page
     in P6 order (path, then order on the path): {total, offset, returned, next_offset, rows, paths,
     source, schedule_state}. Path 1 is the most critical. paths summarises each path whatever the

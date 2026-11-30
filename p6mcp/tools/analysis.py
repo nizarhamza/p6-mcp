@@ -95,23 +95,17 @@ HC_REFERENCE = {  # explain=True: the reference text of the health check (Englis
 def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, baseline_dates: BaselineDates = "current",
                     duration_basis: DurationBasis = "remaining", thresholds: Optional[Thresholds] = None,
                     high_float_days: Optional[NonNegDays] = None, check: Optional[HcCheck] = None,
-                    offset: Offset = 0, limit: Limit = 100, save_snapshot: bool = True,
+                    offset: Offset = 0, limit: Limit = 50, save_snapshot: bool = True,
                     compare_with: Optional[str] = None, explain: Explain = False) -> dict:
-    """DCMA 14 point assessment of the last P6 schedule run (F9): checks logic, leads, lags, long_lags, fs_links,
-    hard_constraints, high_float, negative_float, high_duration, invalid_dates, resources, missed_tasks,
-    critical_path_test (this server's CPM engine; not run when it does not match the F9), cpli, bei, each {count,
-    denominator, pct, threshold, pass (None = not evaluated), sample}, then key_dates (information only) and
-    logic_density (not scored). Open = not completed; LOE and WBS summary left out. Thresholds: the project's Check
-    Schedule settings when stored, else DCMA defaults (threshold_source); thresholds= overrides by check name,
-    high_float_days the high float limit. missed_tasks and bei need a baseline: baseline= (Project ID), else the
-    project baseline; baseline_dates 'current' (actual, else early finish) or 'planned'. duration_basis: remaining
-    or original. Also summary (failed, passed, not_evaluated), score, weighted_score {points, grade A to F, checks},
-    negative_float.worst / high_float.worst, engine_version. check= returns that check's items as a page {total,
-    offset, returned, next_offset, rows} with result, instead of the report. A full run saves a snapshot
-    (snapshot.id; save_snapshot=False skips it). compare_with ('latest' or 'previous': the last snapshot saved before
-    this run; or a snapshot id) adds compare: this run against it, as p6_health_check_compare gives (the run is
-    saved). explain=True adds reference: every definition (exemptions, ladder pairs, weights and warn bands, grade
-    limits, the earlier top keys)."""
+    """DCMA 14 point assessment of the last F9: checks (the names check= takes; critical_path_test runs this
+    server's CPM engine, not when it does not match the F9), each {count, denominator, pct, threshold, pass (None =
+    not evaluated), sample}; key_dates and logic_density (not scored). Open = not completed; LOE and WBS summary
+    left out. Thresholds: the project's Check Schedule settings, else DCMA defaults; thresholds= overrides by check,
+    high_float_days the high float limit. missed_tasks and bei need a baseline (baseline=, else the project
+    baseline); baseline_dates 'current' (actual, else early finish) or 'planned'. duration_basis (high_duration):
+    remaining or original. Also summary, score, weighted_score (grade A to F). check= returns one check's items as a
+    page instead of the report. A full run saves a snapshot (save_snapshot=False skips it); compare_with 'latest',
+    'previous' or a snapshot id adds compare, as p6_health_check_compare. explain=True adds every definition."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {values}", values=list(get_args(BaselineDates))))
     if duration_basis not in get_args(DurationBasis):
@@ -288,8 +282,8 @@ def _hc_compare(project: str, before: str, after: str) -> dict:
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset = 0, limit: Limit = 100,
-                fields: Optional[RowFields] = None, detail: DetailArg = "full") -> dict:
+def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset = 0, limit: Limit = 50,
+                fields: Optional[RowFields] = None, detail: DetailArg = "brief") -> dict:
     """Dangling ends, as the dangling block of p6_health_check: open activities (not milestones, not LOE
     or WBS summary) whose start has predecessors but none FS or SS (open start: driven only by FF/SF),
     or whose finish has successors but none FS or FF (open finish: drives only SS/SF); links to
@@ -298,7 +292,7 @@ def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset 
     {items (format of p6_add_relationships), alternative, reason} or None: the missing SS or FF of a
     ladder pair (SS + FF with the same lag), else an FS from (to) the closest activity of the same WBS
     finishing before its start (starting after its finish). Proposals only: nothing is written. fields= keeps
-    kind, task_code and the keys named; detail='brief' drops null values."""
+    kind, task_code and the keys named."""
     if kind not in get_args(DanglingKind):
         raise ValueError(_t("kind must be start, finish or both"))
     flds, brief = _row_fields(fields, DANGLING_ROW), _brief_on(detail)
@@ -411,20 +405,16 @@ def p6_progress_check(project: ProjectId, sample_size: Optional[SampleSize] = No
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_driving_path(project: ProjectId, activity: Optional[ActivityId] = None,
                     max_depth: Annotated[int, Field(ge=1)] = 500, include_completed: bool = False, offset: Offset = 0,
-                    limit: Limit = 100, target: Optional[ActivityId] = None, fields: Optional[RowFields] = None,
-                    detail: DetailArg = "full", explain: Explain = False) -> dict:
+                    limit: Limit = 50, target: Optional[ActivityId] = None, fields: Optional[RowFields] = None,
+                    detail: DetailArg = "brief", explain: Explain = False) -> dict:
     """Driving predecessors of activity (an Activity ID), traced backward on the early dates of the last F9: a link
-    drives when its gap is 0 (within 5 minutes): working time from the predecessor's date plus lag
-    (lag calendar rule) to the successor's date, by type (FS finish to start, SS start to start, FF
-    finish to finish, SF start to finish), on the successor calendar. Every driving predecessor is
-    followed (several can drive), down to max_depth levels. Page of rows, one per activity, by level (0 =
-    the activity): task_code, name, early dates, total_float_d, calendar, constraint, and the link it drives
-    through (successor, type, lag_d, gap_d; also_drives for other path activities it drives); tolerance_d.
-    drivers_at_root: what starts each chain (task_code, task_name, date; type data_date, constraint,
-    as_late_as_possible, actual_date, open_start,
-    completed_predecessor, unexplained). Completed activities are left out unless include_completed
-    (P6 places them too, retained logic). fields= keeps task_code and the keys named; detail='brief' drops null
-    values. explain=True adds the hour values (gap_h, tolerance_h). Read only; values of the last F9."""
+    drives when its gap is 0 (within 5 minutes), the working time on the successor calendar from the predecessor's
+    date plus lag (lag calendar rule) to the successor's date, by link type. Every driving predecessor is followed
+    (several can drive), down to max_depth levels. Page of rows by level (0 = the activity): dates, total_float_d,
+    calendar, constraint and the link it drives through (successor, type, lag_d, gap_d; also_drives); tolerance_d.
+    drivers_at_root: what starts each chain (type data_date, constraint, as_late_as_possible, actual_date,
+    open_start, completed_predecessor or unexplained). Completed activities are left out unless include_completed
+    (P6 places them too, retained logic). explain=True adds the hour values. Read only."""
     code = _dep.pick("activity", activity, "target", target)
     if code is None:
         raise ValueError(_t("activity is required: the Activity ID whose drivers to trace"))
@@ -487,23 +477,17 @@ def p6_driving_path(project: ProjectId, activity: Optional[ActivityId] = None,
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_float_origin(project: ProjectId, task_code: ActivityId, max_depth: Annotated[int, Field(ge=1)] = 500,
-                    offset: Offset = 0, limit: Limit = 100, fields: Optional[RowFields] = None,
-                    detail: DetailArg = "full", explain: Explain = False) -> dict:
-    """Where the late dates (and so the total float) of an activity come from, on the last F9: walks
-    forward along the successor links that set the late date (late gap 0 within 5 minutes: from the
-    predecessor late date to the successor late date less the lag, by type, on the predecessor calendar,
-    as the backward pass lays the bound; out-of-sequence options applied), following
-    every controlling successor, until the source. origin: type activity_constraint (a constraint
-    bounding late dates: start/finish on, on or before, mandatory), project_must_finish
-    (PROJECT.plan_end_date), open_end (no controlling successor: project finish), unexplained, or mixed
-    (several sources, all in sources), or none (max_depth reached before any source); task_code,
-    task_name and date always present (null unless there is exactly one source; the constraint date for
-    a constraint), the constraint keys with a constraint; every source carries task_code, task_name and
-    date; explanation says it in
-    words. own_constraint: the activity's own constraint and whether it controls. Page of chain rows by
-    level (0 = the activity): late dates, total_float_d, and the controlled_by link (successor, type,
-    lag_d, gap_d); tolerance_d. fields= keeps task_code and the keys named; detail='brief' drops null values.
-    explain=True adds the hour values (gap_h, min_gap_h, tolerance_h). Read only."""
+                    offset: Offset = 0, limit: Limit = 50, fields: Optional[RowFields] = None,
+                    detail: DetailArg = "brief", explain: Explain = False) -> dict:
+    """Where the late dates (and so the total float) of an activity come from, on the last F9: walks forward along
+    every successor link that sets the late date (late gap 0 within 5 minutes, by type and lag, on the predecessor
+    calendar, out-of-sequence options applied) to the source. origin type: activity_constraint (a constraint
+    bounding late dates: start or finish on, on or before, mandatory), project_must_finish, open_end (no controlling
+    successor: project finish), unexplained, mixed (several, in sources) or none (max_depth reached first);
+    task_code, task_name and date set only with exactly one source (the constraint date for a constraint);
+    explanation in words. own_constraint: the activity's own constraint and whether it controls. Page of chain rows
+    by level (0 = the activity): late dates, total_float_d, controlled_by link (successor, type, lag_d, gap_d);
+    tolerance_d. explain=True adds the hour values. Read only."""
     flds, brief = _row_fields(fields, FLOAT_ORIGIN_ROW), _brief_on(detail)
     max_depth = int(max_depth)
     if max_depth < 1:
@@ -539,20 +523,17 @@ def p6_float_origin(project: ProjectId, task_code: ActivityId, max_depth: Annota
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_redundant_links(project: ProjectId, categories: Optional[list[RedundantCategory]] = None,
-                       name_pattern: str = "(deleted)", offset: Offset = 0, limit: Limit = 100,
-                       fields: Optional[RowFields] = None, detail: DetailArg = "full") -> dict:
-    """Relationships of the project (successor in it) that are candidates for removal, one row per link
-    with every category it falls in: completed_predecessor (predecessor completed, successor open),
-    marked_deleted (either activity name contains name_pattern, case ignored), transitive (an FS link
-    implied by a chain of 2 to 10 FS links whose lags add up to at least its own, through non-summary
-    activities), duplicate (same pair and type linked twice: every copy but the first; SS + FF pairs are
-    different types, never flagged). Row: task_pred_id (feed p6_delete_relationships ids=), predecessor,
-    successor, type, lag_d, categories, detail, drives (its early gap is 0: removing it moves dates;
-    P6 also places completed activities), sole_predecessor / sole_successor (removing it alone leaves
-    the open successor without predecessor, or the predecessor without successor). side_effects: open
-    activities left without any predecessor or successor if every listed link (all pages) were
-    removed. counts per category. fields= keeps task_pred_id and the keys named; detail='brief' drops null values.
-    Read only."""
+                       name_pattern: str = "(deleted)", offset: Offset = 0, limit: Limit = 50,
+                       fields: Optional[RowFields] = None, detail: DetailArg = "brief") -> dict:
+    """Relationships of the project (successor in it) that are candidates for removal, one row per link with every
+    category it falls in: completed_predecessor (predecessor completed, successor open), marked_deleted (either
+    activity name contains name_pattern, case ignored), transitive (an FS link implied by a chain of 2 to 10 FS
+    links through non-summary activities whose lags add up to at least its own), duplicate (same pair and type
+    twice: every copy but the first; SS + FF pairs never flagged). Row: task_pred_id (for p6_delete_relationships
+    ids=), predecessor, successor, type, lag_d, categories, detail, drives (early gap 0: removing it moves dates; P6
+    also places completed activities), sole_predecessor / sole_successor (removing it alone leaves an open end).
+    side_effects: open activities left without predecessor or successor if every listed link (all pages) were
+    removed. counts per category. Read only."""
     flds, brief = _row_fields(fields, REDUNDANT_ROW), _brief_on(detail)
     cats = REDUNDANT_CATEGORIES if categories is None else list(dict.fromkeys(
         [categories] if isinstance(categories, str) else categories))

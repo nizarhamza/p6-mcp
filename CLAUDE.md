@@ -82,7 +82,10 @@ stay outside this repository.
   builders: the edit log and internal callers keep the hours); `db._project_hpd`. B6: `registry.TS_KEYS` /
   `_iso_ts` turn server timestamps into ISO with T in the outermost `_tool` wrapper only (stored logs, backups and
   nested tool calls keep the space form, compared as text; the value must look like a timestamp, so `since` holding a
-  Project ID is untouched). 4.0 refusals (one release, then the code goes): B1 `CONFIRM_REMOVED` (`_gated` refuses a
+  Project ID is untouched). B5: `detail` defaults to "brief" on every tool that has it (`db._brief_on`, `_shape`,
+  `_act_row`); tests that check a fixed row shape pass `detail="full"`, and code reading an optional key of a brief row
+  uses `.get`. `p6_get_activity` brief drops `direction` and `other_project` when it is this project; `lag_h` is left to
+  `_hours_out` so explain=True keeps it. 4.0 refusals (one release, then the code goes): B1 `CONFIRM_REMOVED` (`_gated` refuses a
   client `confirm`, which stays in the published signature as `Optional[RemovedConfirm] = None` and out of the schema,
   so the SDK hands it over instead of dropping it; the tool functions keep `confirm` as their internal apply flag, set
   by the gate, and direct calls in tests still pass `confirm=True`); B2 `REMOVED_TOOLS` (removed name -> (batch tool,
