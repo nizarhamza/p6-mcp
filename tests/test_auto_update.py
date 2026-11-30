@@ -43,6 +43,89 @@ def test_check_lists_the_assets():
     assert r["newer"] and r["assets"] == {EXE: BASE + EXE}
 
 
+def releases_opener(latest_body, others=()):
+    """The latest release (with its notes) and the release list of /releases."""
+    import json
+    latest = {"tag_name": "v9.9.9", "html_url": "u", "assets": [], "body": latest_body}
+    seen = []
+
+    def opener(req, timeout):
+        seen.append(req.full_url)
+        if req.full_url == updates.LATEST_API:
+            return Resp(json.dumps(latest).encode())
+        return Resp(json.dumps([latest, *others]).encode())
+    return opener, seen
+
+
+def rel(tag, body, **kw):
+    return dict({"tag_name": tag, "body": body, "draft": False, "prerelease": False}, **kw)
+
+
+def test_a_release_marked_mandatory():
+    opener, seen = releases_opener("Mandatory update: fixes a data loss.\n\nSee CHANGELOG.md.")
+    r = updates.check("1.0.0", opener)
+    assert r["newer"] and r["mandatory"] and seen == [updates.LATEST_API]  # its own notes: no list read
+    for body in ("**Mandatory update**: a security fix.", "## Mandatory update", "> mandatory update"):
+        assert updates.check("1.0.0", releases_opener(body)[0])["mandatory"], body
+    for body in (None, "See CHANGELOG.md.", "Not a mandatory update.", "Mandatory updates are listed below"):
+        assert not updates.check("1.0.0", releases_opener(body)[0])["mandatory"], body
+
+
+def test_a_skipped_mandatory_release_makes_the_latest_mandatory():
+    marked = "Mandatory update: security fix."
+    opener, seen = releases_opener("See CHANGELOG.md.", [rel("v5.0.0", marked)])
+    assert updates.check("4.0.0", opener)["mandatory"] and seen[-1] == updates.RELEASES_API
+    assert not updates.check("5.0.0", opener)["mandatory"]  # already has it
+    for other in (rel("v5.0.0", marked, draft=True), rel("v5.0.0", marked, prerelease=True), rel("v0.5.0", marked),
+                  rel("v10.0.0", marked), rel("not-a-version", marked)):
+        assert not updates.check("4.0.0", releases_opener("x", [other])[0])["mandatory"], other
+
+
+def test_not_newer_reads_no_list_and_a_failed_list_is_not_mandatory():
+    opener, seen = releases_opener("Mandatory update")
+    r = updates.check("9.9.9", opener)
+    assert not r["newer"] and not r["mandatory"] and seen == [updates.LATEST_API]
+    import json
+
+    def broken(req, timeout):
+        if req.full_url == updates.LATEST_API:
+            return Resp(json.dumps({"tag_name": "v9.9.9", "body": "x"}).encode())
+        raise OSError("rate limited")
+    r = updates.check("1.0.0", broken)
+    assert r["newer"] and not r["mandatory"] and r["error"] is None
+
+
+def test_pending_update_record(tmp_path):
+    exe = tmp_path / EXE
+    exe.write_bytes(PAYLOAD)
+    updates.save_pending("9.9.9", str(exe), True, str(tmp_path))
+    p = updates.load_pending(str(tmp_path), current="1.0.0")
+    assert p["version"] == "9.9.9" and p["mandatory"] is True and set(p["session"]) == {"logon", "tick"}
+    assert updates.load_pending(str(tmp_path), current="9.9.9") is None  # installed since: cleared
+    assert not (tmp_path / updates.PENDING).exists()
+    updates.save_pending("9.9.9", str(exe), False, str(tmp_path))
+    exe.write_bytes(b"changed")  # the installer was replaced: never run it
+    assert updates.load_pending(str(tmp_path), current="1.0.0") is None and not (tmp_path / updates.PENDING).exists()
+    (tmp_path / updates.PENDING).write_text("{not json", encoding="utf-8")
+    assert updates.load_pending(str(tmp_path), current="1.0.0") is None
+    assert updates.load_pending(str(tmp_path), current="1.0.0") is None  # nothing recorded
+
+
+def test_new_session():
+    then = {"logon": "00000000000a1b2c", "tick": 5_000_000}
+    assert not updates.new_session(then, dict(then, tick=6_000_000))  # same sign-in, later
+    assert updates.new_session(then, dict(then, tick=60_000))  # Windows restarted
+    assert updates.new_session(then, {"logon": "00000000000ffff0", "tick": 9_000_000})  # signed out and in again
+    assert not updates.new_session({}, then) and not updates.new_session(then, {"logon": None, "tick": None})
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows")
+def test_session_of_this_process():
+    a, b = updates.session(), updates.session()
+    assert len(a["logon"]) == 16 and a["logon"] == b["logon"] and 0 < a["tick"] <= b["tick"]
+    assert not updates.new_session(a, b)
+
+
 def test_download_verifies_the_sha256(tmp_path):
     info, opener, seen = release()
     path = updates.download(info, str(tmp_path), opener)
@@ -121,11 +204,19 @@ from test_settings_app import env  # noqa: E402,F401  (fixture: fake profile and
 
 @pytest.fixture
 def fake(monkeypatch):
-    st = {"clients": [], "installed": [], "stopped": [], "quit": [], "newer": True, "skill_runs": 0,
-          "skill_result": {"updated": [], "edited": [], "failed": [], "error": None}}
+    st = {"clients": [], "installed": [], "stopped": [], "quit": [], "newer": True, "mandatory": False,
+          "skill_runs": 0, "skill_result": {"updated": [], "edited": [], "failed": [], "error": None},
+          "pending": None, "saved": [], "cleared": 0, "run_once": [], "new_session": False}
     monkeypatch.setattr(U.updates, "check", lambda *a, **k: {"current": "1.0.0", "latest": "9.9.9",
-                                                             "newer": st["newer"], "url": "u", "assets": {},
-                                                             "error": None})
+                                                             "newer": st["newer"], "mandatory": st["mandatory"],
+                                                             "url": "u", "assets": {}, "error": None})
+    # the record of a waiting update (tested above) and the RunOnce entry (test_startup)
+    monkeypatch.setattr(U.updates, "save_pending", lambda v, path, m: st["saved"].append((v, path, m)))
+    monkeypatch.setattr(U.updates, "load_pending", lambda: st["pending"])
+    monkeypatch.setattr(U.updates, "clear_pending", lambda: st.update(pending=None, cleared=st["cleared"] + 1))
+    monkeypatch.setattr(U.updates, "new_session", lambda then: st["new_session"])
+    monkeypatch.setattr(U.startup, "run_once_for_update", lambda: st["run_once"].append("set"))
+    monkeypatch.setattr(U.startup, "clear_run_once_for_update", lambda: st["run_once"].append("clear"))
     # the skill update of the same schedule (p6mcp.core_skills.run_updates, tested in test_shop)
     monkeypatch.setattr(U.core_skills, "run_updates",
                         lambda: st.update(skill_runs=st["skill_runs"] + 1) or st["skill_result"])
@@ -158,10 +249,80 @@ def test_auto_update_waits_for_the_clients(qtbot, fake):
     assert u.state == U.INSTALLING and fake["installed"] and not u.wait_timer.isActive()
 
 
-def test_auto_off_never_checks(qtbot, fake):
+def test_auto_off_checks_but_installs_only_a_mandatory_release(qtbot, fake):
     u = make_updater(fake, auto=False)
     u._periodic()
-    assert u.state == U.IDLE and u.job is None and u.skills_job is None and fake["skill_runs"] == 0
+    qtbot.waitUntil(lambda: u.job is None and u.state == U.IDLE and u.newer, timeout=5000)
+    assert not fake["installed"] and not fake["saved"] and u.skills_job is None and fake["skill_runs"] == 0
+    fake["mandatory"] = True
+    u._periodic()
+    qtbot.waitUntil(lambda: u.state == U.INSTALLING, timeout=5000)
+    assert fake["installed"] == ["C:/x/" + EXE] and fake["saved"] == [("9.9.9", "C:/x/" + EXE, True)]
+    assert fake["skill_runs"] == 0  # skills follow the switch only
+    portable = make_updater(fake, can_install=False, auto=False)
+    portable._periodic()
+    assert portable.state == U.IDLE and portable.job is None  # cannot install: does not even look
+
+
+def test_a_waiting_update_is_recorded_for_the_next_sign_in(qtbot, fake):
+    fake["clients"] = [{"pid": 301, "client": "claude.exe"}]
+    u = make_updater(fake)
+    u._periodic()
+    qtbot.waitUntil(lambda: u.state == U.WAITING, timeout=5000)
+    assert fake["saved"] == [("9.9.9", "C:/x/" + EXE, False)] and fake["run_once"] == ["set"]
+
+
+def pending(mandatory=False):
+    return {"version": "9.9.9", "installer": "C:/x/" + EXE, "sha256": "abc", "mandatory": mandatory,
+            "session": {"logon": "a", "tick": 1}}
+
+
+def test_next_sign_in_installs_the_waiting_update(qtbot, fake):
+    fake["pending"], fake["new_session"] = pending(), True
+    fake["clients"] = [{"pid": 301, "client": "claude.exe"}]  # started at sign-in, before the tray
+    u = make_updater(fake)
+    u.resume_pending()
+    assert u.state == U.INSTALLING and fake["stopped"] == [301] and fake["installed"] == ["C:/x/" + EXE]
+    assert fake["quit"] == ["9.9.9"]
+
+
+def test_same_sign_in_waits_for_the_clients_again(qtbot, fake):
+    fake["pending"], fake["new_session"] = pending(), False
+    fake["clients"] = [{"pid": 301, "client": "claude.exe"}]
+    u = make_updater(fake)
+    u.resume_pending()
+    assert u.state == U.WAITING and not fake["stopped"] and not fake["installed"] and u.latest == "9.9.9"
+    fake["clients"] = []
+    u._try_install()
+    assert u.state == U.INSTALLING and fake["installed"]
+
+
+@pytest.mark.parametrize("auto, mandatory, installs", [(True, False, True), (False, True, True),
+                                                       (False, False, False)])
+def test_a_waiting_update_follows_the_switch(qtbot, fake, auto, mandatory, installs):
+    fake["pending"], fake["new_session"] = pending(mandatory), True
+    u = make_updater(fake, auto=auto)
+    u.resume_pending()
+    assert bool(fake["installed"]) == installs and fake["cleared"] == (0 if installs else 1)
+    assert fake["run_once"] == ([] if installs else ["clear"])
+
+
+def test_nothing_waiting_clears_the_run_once_entry(qtbot, fake):
+    u = make_updater(fake)
+    u.resume_pending()
+    assert u.state == U.IDLE and fake["run_once"] == ["clear"] and not fake["installed"]
+    make_updater(fake, can_install=False).resume_pending()  # a portable copy never installs a record
+    assert not fake["installed"]
+
+
+def test_cancelled_update_button_drops_the_record(qtbot, fake):
+    fake["clients"] = [{"pid": 301, "client": "claude.exe"}]
+    u = make_updater(fake, auto=False)
+    u.check()
+    qtbot.waitUntil(lambda: u.state == U.IDLE and u.newer, timeout=5000)
+    u.update_now(lambda c: None)  # Cancel
+    qtbot.waitUntil(lambda: u.state == U.IDLE and u.job is None and bool(fake["saved"]), timeout=5000)
+    assert fake["cleared"] == 1 and fake["run_once"] == ["set", "clear"] and not fake["installed"]
 
 
 def test_auto_update_also_updates_the_shop_skills(qtbot, fake):

@@ -68,9 +68,11 @@ Planned, early and late dates and float are never written: P6 recalculates them 
   SHA256.
 - Registering with an MCP client edits only the `p6mcp` entry of that client's configuration file,
   after a timestamped backup, and refuses a file it cannot parse.
-- Without remote access, the only network requests go to GitHub, and both can be turned off: the updates (releases of this
-  repository; an update is installed only after its SHA256 matches the release's `SHA256SUMS.txt`, the
-  installer is not code signed yet) and the skill shop (anonymous reads of the public catalog
+- Without remote access, the only network requests go to GitHub: the update check (releases of this
+  repository, every few hours from the installed app's tray; with automatic updates off, only a release whose
+  notes start a line with "Mandatory update" installs by itself; an update is installed only after its SHA256
+  matches the release's `SHA256SUMS.txt`, the installer is not code signed yet) and the skill shop, which can be
+  turned off (anonymous reads of the public catalog
   nizarhamza/p6-mcp-shop under raw.githubusercontent.com, when the Shop page or a `p6_shop_*` tool asks, at
   the first start of the Settings app and on Restore core skills for the core set, and with automatic updates
   on for newer versions of the shop skills not edited locally; each skill file is checked against the

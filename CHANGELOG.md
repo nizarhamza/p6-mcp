@@ -49,6 +49,16 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Changed
 
+- Updates: a downloaded update that waits for the MCP clients to stop using the server now also installs at the
+  next Windows restart or sign-in, whichever comes first, so it no longer waits forever while a client stays
+  open. At that sign-in, the servers clients started before the install are closed (nobody works with them yet).
+  The waiting update is recorded in `%LOCALAPPDATA%\P6MCP\updates\pending.json` (version, SHA-256, sign-in);
+  when the Run entry does not start the tray app, a one-time RunOnce entry starts it.
+- Mandatory updates: a release whose notes have a line starting with "Mandatory update" installs even with
+  automatic updates off (the same way: when the clients are free, or at the next sign-in), and so does the latest
+  release for a copy that skipped a mandatory one. The tray app therefore checks for releases with automatic
+  updates off too, and stays in the tray when the window closes. Nothing new is shown: the Settings status line
+  and the Logs and updates note say when it installs (docs/RELEASING.md says how to mark a release).
 - The core skills shipped with the app follow the skill shop at 27c727d: a new `time-impact-analysis` skill (a
   delay event as a fragnet in the what-if: finish and milestone delays, the driving path; nothing is written),
   `schedule-risk` v3 (optional risk events and correlated groups, ranked risk events), and `delay-whatif` v3,

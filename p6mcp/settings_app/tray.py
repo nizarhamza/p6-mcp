@@ -316,7 +316,8 @@ class TrayApp(QObject):
             return False
         st = config.load()
         return (st.transport == "http" or bool(st.raw.get("run_at_startup")) or bool(st.remote_enabled)
-                or bool(st.raw.get("auto_update", True)))  # automatic updates run from the tray
+                or bool(st.raw.get("auto_update", True))  # automatic updates run from the tray
+                or self.updater.can_install)  # updates off: a mandatory release still installs
 
     def show_window(self) -> None:
         if self.window is None:
