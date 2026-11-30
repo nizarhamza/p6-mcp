@@ -82,6 +82,14 @@ Check the SHA-256 first. Other packages on the release page: a **portable zip** 
 the [official MCP Registry](https://registry.modelcontextprotocol.io) as
 `io.github.nizarhamza/p6-mcp`.
 
+**Updates.** The installed app (its tray icon) checks for a new release every few hours. With automatic updates
+on (the default, **Logs and updates**), it downloads the release, checks its SHA-256 and installs it silently as
+soon as no MCP client uses the server, or at the next Windows restart or sign-in, whichever comes first. At that
+sign-in, a server a client started before the install is closed: restart the client if it then shows MCP for
+Primavera P6 as failed. With automatic updates off, only a release whose notes mark it as a **mandatory update**
+(a security or data fix) installs that way; other releases install when you click **Update**. The portable zip
+and the `.mcpb` bundle never update themselves.
+
 ## Connect your MCP client
 
 The installer and **Settings > MCP clients** write the client configuration for you: they add (or repair, or
@@ -394,7 +402,8 @@ what the write tools can change.
 ## Privacy
 
 The server runs **only on your PC**: no cloud component, no telemetry. Its only network requests go to GitHub:
-the updates (releases of this repository), which you can turn off under **Logs and updates**, and the skill shop
+the update check (releases of this repository; with automatic updates off under **Logs and updates**, only a
+release marked as a mandatory update installs by itself), and the skill shop
 (reads of its public catalog when you open the Skill shop page or ask for it, at the first start of the Settings
 app for the core set, on Restore core skills, and with automatic updates on for newer skill versions), which you
 can turn off under **Tools and safety** (the core set then comes from the copy shipped with the app).

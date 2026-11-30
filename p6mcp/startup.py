@@ -9,6 +9,8 @@ from typing import Optional
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE = "P6MCP"
+RUN_ONCE_KEY = r"Software\Microsoft\Windows\CurrentVersion\RunOnce"  # Windows deletes the value as it runs it
+UPDATE_VALUE = "P6MCP-Update"  # starts the tray once at the next sign-in, to install a waiting update
 
 
 def command(minimized: bool = True) -> str:
@@ -29,15 +31,15 @@ def _winreg():
     return winreg
 
 
-def current(key: str = RUN_KEY) -> Optional[str]:
+def current(key: str = RUN_KEY, value: str = VALUE) -> Optional[str]:
     """The command registered to run at startup, None when there is none."""
     wr = _winreg()
     if wr is None:
         return None
     try:
         with wr.OpenKey(wr.HKEY_CURRENT_USER, key, 0, wr.KEY_READ) as k:
-            value, _ = wr.QueryValueEx(k, VALUE)
-            return str(value)
+            got, _ = wr.QueryValueEx(k, value)
+            return str(got)
     except OSError:
         return None
 
@@ -52,14 +54,14 @@ def enable(minimized: bool = True, key: str = RUN_KEY) -> str:
     return cmd
 
 
-def disable(key: str = RUN_KEY) -> bool:
+def disable(key: str = RUN_KEY, value: str = VALUE) -> bool:
     """True when a value was removed."""
     wr = _winreg()
     if wr is None:
         return False
     try:
         with wr.OpenKey(wr.HKEY_CURRENT_USER, key, 0, wr.KEY_SET_VALUE) as k:
-            wr.DeleteValue(k, VALUE)
+            wr.DeleteValue(k, value)
             return True
     except OSError:
         return False
@@ -86,3 +88,19 @@ def heal(data: dict, key: str = RUN_KEY) -> Optional[str]:
     if current(key) == want:
         return None
     return enable(bool(data.get("start_minimized", True)), key)
+
+
+def run_once_for_update(key: str = RUN_ONCE_KEY, run_key: str = RUN_KEY) -> Optional[str]:
+    """Start the tray app (minimized) once at the next sign-in, for a waiting update, when the Run entry does
+    not start it anyway. Returns the command written, None when the Run entry is there or this is not Windows."""
+    wr = _winreg()
+    if wr is None or current(run_key) is not None:
+        return None
+    cmd = command(True)
+    with wr.CreateKeyEx(wr.HKEY_CURRENT_USER, key, 0, wr.KEY_SET_VALUE) as k:
+        wr.SetValueEx(k, UPDATE_VALUE, 0, wr.REG_SZ, cmd)
+    return cmd
+
+
+def clear_run_once_for_update(key: str = RUN_ONCE_KEY) -> bool:
+    return disable(key, UPDATE_VALUE)

@@ -1,11 +1,14 @@
 """Automatic and one-click updates, run by the tray app (the only process that stays up).
 
-With auto_update on (default), the tray checks the latest release a minute after it starts and then
-every CHECK_EVERY_H hours. A newer installed-version release is downloaded and verified (SHA256SUMS),
-then installed silently as soon as no MCP client uses MCP for Primavera P6 (no p6mcp-server.exe started by a client:
-the files of a running server cannot be replaced). The tray app quits for the install and the
-installer starts it again. The Update button of the Settings window does the same at once, and can
-close the clients' servers when the user agrees.
+The tray checks the latest release a minute after it starts and then every CHECK_EVERY_H hours. With
+auto_update on (default), a newer release is downloaded and verified (SHA256SUMS); with it off, only a release
+marked mandatory (updates.check) is. The update then installs silently as soon as no MCP client uses MCP for
+Primavera P6 (no p6mcp-server.exe started by a client: the files of a running server cannot be replaced), or at
+the next Windows sign-in (a restart), whichever comes first: a waiting update is recorded (updates.save_pending),
+and the tray started at the next sign-in (by its Run entry, else by a RunOnce entry written for it) installs it
+at once, closing the servers clients started in the meantime. The tray app quits for the install and the
+installer starts it again. The Update button of the Settings window installs at once, and can close the
+clients' servers when the user agrees. Nothing is shown for a waiting update beyond the Settings status line.
 
 On the same schedule, auto_update also brings the skills installed from the skill shop to the shop's
 version, except the ones edited here (p6mcp.core_skills.run_updates: settings saved, clients' skill
@@ -19,11 +22,12 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from p6mcp import __version__, config, core_skills, updates
+from p6mcp import __version__, config, core_skills, startup, updates
 from p6mcp.settings_app.common import Job, start
 
 log = logging.getLogger("p6mcp.updater")
 FIRST_CHECK_MS = 60_000
+RESUME_MS = 3_000  # a waiting update recorded before: looked at shortly after the tray starts
 CHECK_EVERY_H = 6
 WAIT_POLL_MS = 60_000
 
@@ -66,6 +70,7 @@ class Updater(QObject):
         self.wait_timer.timeout.connect(self._try_install)
 
     def start(self) -> None:
+        QTimer.singleShot(RESUME_MS, self.resume_pending)
         QTimer.singleShot(FIRST_CHECK_MS, self._periodic)
         self.timer.start(CHECK_EVERY_H * 3600 * 1000)
 
@@ -81,13 +86,19 @@ class Updater(QObject):
     def newer(self) -> bool:
         return bool(self.info and self.info.get("newer"))
 
+    @property
+    def mandatory(self) -> bool:
+        return bool(self.info and self.info.get("mandatory"))
+
     # -- steps
     def _periodic(self) -> None:
-        if not self.auto():
+        auto = self.auto()
+        if not auto and not self.can_install:  # a portable copy with updates off: nothing to look for
             return
         if self.state in (IDLE, LATEST, ERROR, MANUAL):
-            self.check(install=True)
-        self.update_skills()
+            self.check(install=auto)  # updates off: only a mandatory release installs (_checked)
+        if auto:
+            self.update_skills()
 
     def update_skills(self) -> None:
         """Install the newer shop versions of the shop skills not edited here (shop turned off: nothing)."""
@@ -129,7 +140,11 @@ class Updater(QObject):
         elif not self.can_install:
             self.install_when_ready = False
             self._set(MANUAL)
-        elif self.install_when_ready:
+        elif self.install_when_ready or res.get("mandatory"):
+            if res.get("mandatory") and not self.install_when_ready:
+                log.info("MCP for Primavera P6 %s is a mandatory update: it installs with automatic updates off",
+                         self.latest)
+            self.install_when_ready = True
             self._download()
         else:
             self._set(IDLE)
@@ -148,7 +163,45 @@ class Updater(QObject):
             return
         self.installer = res
         log.info("update %s downloaded and verified: %s", self.latest, res)
+        self._record_pending()
         (self._manual_install if self._ask is not None else self._try_install)()
+
+    # -- the next sign-in installs a waiting update
+    def _record_pending(self) -> None:
+        try:
+            updates.save_pending(self.latest or "", self.installer, self.mandatory)
+            startup.run_once_for_update()
+        except Exception as e:  # the update still installs when the clients close
+            log.warning("could not record update %s for the next sign-in: %s", self.latest, e)
+
+    def resume_pending(self) -> None:
+        """At tray start: a waiting update recorded in an earlier sign-in installs now (the clients' servers
+        started since are closed: nobody works with them yet); one of this sign-in waits for the clients again.
+        A record that is installed, gone, or no longer allowed (updates turned off, not mandatory) is cleared."""
+        if self.state not in (IDLE, LATEST, ERROR) or self.job is not None:
+            return
+        pending = updates.load_pending() if self.can_install else None
+        if pending is not None and not (pending.get("mandatory") or self.auto()):
+            updates.clear_pending()
+            pending = None
+        if pending is None:
+            startup.clear_run_once_for_update()
+            return
+        self.installer = pending["installer"]
+        self.info = {"current": __version__, "latest": pending["version"], "newer": True,
+                     "mandatory": bool(pending.get("mandatory")), "assets": {}, "error": None}
+        self.install_when_ready = True
+        if updates.new_session(pending.get("session") or {}):
+            clients = updates.client_servers()
+            log.info("installing MCP for Primavera P6 %s at sign-in%s", self.latest,
+                     " (closing the servers of " + ", ".join(sorted({c["client"] for c in clients})) + ")"
+                     if clients else "")
+            if clients:
+                updates.stop_servers([c["pid"] for c in clients])
+            self.wait_timer.stop()
+            self._install()
+        else:
+            self._try_install()
 
     def _try_install(self) -> None:
         """Install now when no MCP client runs a MCP for Primavera P6 server; else wait and look again."""
@@ -197,6 +250,9 @@ class Updater(QObject):
             choice = ask(clients)
             if choice is None:
                 self.install_when_ready = False
+                if not (self.auto() or self.mandatory):  # cancelled: the next sign-in does not install it either
+                    updates.clear_pending()
+                    startup.clear_run_once_for_update()
                 self._set(IDLE)
                 return
             if choice:

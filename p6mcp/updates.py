@@ -20,6 +20,9 @@ from p6mcp import __version__
 REPO = "nizarhamza/p6-mcp"
 REPO_URL = f"https://github.com/{REPO}"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+# a release whose notes have a line starting with "Mandatory update" installs even with automatic updates off
+MANDATORY = re.compile(r"(?im)^[\s>*_#-]*mandatory update\b")
 DOWNLOAD_PREFIX = f"{REPO_URL}/releases/download/"  # assets are only fetched from this repository's releases
 TIMEOUT = 8
 DOWNLOAD_TIMEOUT = 60
@@ -41,15 +44,25 @@ def parse(v: str) -> tuple:
     return int(m[1]), int(m[2]), int(m[3]), rank, int(m[5] or 0)
 
 
+def _get_json(url: str, current: str, opener):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "User-Agent": f"p6mcp/{current}"})
+    with opener(req, timeout=TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def is_mandatory(notes) -> bool:
+    return isinstance(notes, str) and bool(MANDATORY.search(notes))
+
+
 def check(current: str = __version__, opener=urllib.request.urlopen) -> dict:
-    """{current, latest, newer, url, assets {name: download url}, error}. Never raises."""
-    out = {"current": current, "latest": None, "newer": False, "url": f"{REPO_URL}/releases", "assets": {},
-           "error": None}
+    """{current, latest, newer, mandatory, url, assets {name: download url}, error}. Never raises.
+    mandatory: the latest release, or a published release between this version and it, has a line starting
+    with "Mandatory update" in its notes (a copy that skipped a mandatory release still takes the latest)."""
+    out = {"current": current, "latest": None, "newer": False, "mandatory": False, "url": f"{REPO_URL}/releases",
+           "assets": {}, "error": None}
     try:
-        req = urllib.request.Request(LATEST_API, headers={"Accept": "application/vnd.github+json",
-                                                          "User-Agent": f"p6mcp/{current}"})
-        with opener(req, timeout=TIMEOUT) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        data = _get_json(LATEST_API, current, opener)
         tag: Optional[str] = data.get("tag_name")
         out["latest"] = tag.lstrip("v") if tag else None
         out["url"] = data.get("html_url") or out["url"]
@@ -58,7 +71,32 @@ def check(current: str = __version__, opener=urllib.request.urlopen) -> dict:
                          if isinstance(a, dict) and a.get("name") and a.get("browser_download_url")}
     except Exception as e:  # offline, rate limited, no release yet (404)...
         out["error"] = f"{type(e).__name__}: {e}"
+        return out
+    if out["newer"]:
+        out["mandatory"] = is_mandatory(data.get("body")) or _mandatory_between(current, tag, opener)
     return out
+
+
+def _mandatory_between(current: str, latest: str, opener) -> bool:
+    """A published release newer than current and not newer than latest is marked mandatory (False when the
+    list cannot be read: the latest's own notes decided)."""
+    try:
+        rels = _get_json(RELEASES_API, current, opener)
+    except Exception:
+        return False
+    if not isinstance(rels, list):
+        return False
+    low, high = parse(current), parse(latest)
+    for r in rels:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease") or not r.get("tag_name"):
+            continue
+        try:
+            v = parse(r["tag_name"])
+        except ValueError:
+            continue
+        if low < v <= high and is_mandatory(r.get("body")):
+            return True
+    return False
 
 
 # ----------------------------------------------------------------- download and verify
@@ -148,6 +186,95 @@ def download(info: dict, folder: Optional[str] = None, opener=urllib.request.url
         os.remove(dest)
         raise ValueError(f"{name}: SHA256 {got} does not match {SUMS} ({want}); the file was deleted")
     return dest
+
+
+# ----------------------------------------------------------------- an update waiting for the next sign-in
+
+PENDING = "pending.json"
+
+
+def session() -> dict:
+    """This Windows sign-in: {"logon": id of the logon session, "tick": ms since Windows started}. A later
+    sign-in has another logon id; a restart also restarts the tick (with Fast startup, a shutdown keeps the
+    tick but a new sign-in gets a new logon id)."""
+    out: dict = {"logon": None, "tick": None}
+    if sys.platform != "win32":
+        return out
+    import ctypes
+    from ctypes import wintypes
+
+    class LUID(ctypes.Structure):
+        _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+    class TokenStatistics(ctypes.Structure):
+        _fields_ = [("TokenId", LUID), ("AuthenticationId", LUID), ("ExpirationTime", ctypes.c_longlong),
+                    ("TokenType", ctypes.c_int), ("ImpersonationLevel", ctypes.c_int),
+                    ("DynamicCharged", wintypes.DWORD), ("DynamicAvailable", wintypes.DWORD),
+                    ("GroupCount", wintypes.DWORD), ("PrivilegeCount", wintypes.DWORD), ("ModifiedId", LUID)]
+
+    k32, adv = ctypes.WinDLL("kernel32"), ctypes.WinDLL("advapi32")
+    k32.GetTickCount64.restype = ctypes.c_ulonglong
+    out["tick"] = int(k32.GetTickCount64())
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    adv.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    adv.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD))
+    token = wintypes.HANDLE()
+    if adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):  # TOKEN_QUERY
+        try:
+            st, size = TokenStatistics(), wintypes.DWORD()
+            if adv.GetTokenInformation(token, 10, ctypes.byref(st), ctypes.sizeof(st), ctypes.byref(size)):
+                out["logon"] = f"{st.AuthenticationId.HighPart & 0xFFFFFFFF:08x}{st.AuthenticationId.LowPart:08x}"
+        finally:
+            k32.CloseHandle(token)
+    return out
+
+
+def new_session(then: dict, now: Optional[dict] = None) -> bool:
+    """True when this is a later sign-in than then (a restart, or a sign-out and sign-in)."""
+    now = session() if now is None else now
+    if isinstance(then.get("tick"), int) and isinstance(now.get("tick"), int) and now["tick"] < then["tick"]:
+        return True
+    return bool(then.get("logon") and now.get("logon") and then["logon"] != now["logon"])
+
+
+def save_pending(version: str, installer: str, mandatory: bool, folder: Optional[str] = None) -> str:
+    """Record a downloaded, verified installer that waits (clients use the server): the next sign-in installs it."""
+    path = os.path.join(folder or os.path.dirname(installer), PENDING)
+    data = {"version": version, "installer": installer, "sha256": sha256_file(installer),
+            "mandatory": bool(mandatory), "session": session()}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+    return path
+
+
+def load_pending(folder: Optional[str] = None, current: str = __version__) -> Optional[dict]:
+    """The waiting update, when it is still newer than this version and its installer is intact; anything else
+    (installed since, file gone or changed, unreadable record) is cleared and gives None."""
+    path = os.path.join(folder or updates_dir(), PENDING)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        ok = (isinstance(data, dict) and parse(str(data["version"])) > parse(current)
+              and os.path.isfile(data["installer"]) and sha256_file(data["installer"]) == data["sha256"])
+    except FileNotFoundError:
+        return None
+    except Exception:
+        ok = False
+    if not ok:
+        clear_pending(folder)
+        return None
+    return data
+
+
+def clear_pending(folder: Optional[str] = None) -> None:
+    try:
+        os.remove(os.path.join(folder or updates_dir(), PENDING))
+    except OSError:
+        pass
 
 
 # ----------------------------------------------------------------- servers started by MCP clients

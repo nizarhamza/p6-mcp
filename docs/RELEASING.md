@@ -50,7 +50,11 @@ build with `signtool verify /pa /v`.
 2. Tag and push: `git tag v3.0.0 && git push origin v3.0.0`.
 3. The **Release** workflow checks that the tag matches the version, runs the tests, builds, signs
    (if configured), and creates a **draft** GitHub release with the artifacts and checksums.
-4. Run the manual checklist below on the draft artifacts, then publish the release.
+4. Run the manual checklist below on the draft artifacts, then publish the release. For a **mandatory update**
+   (a security or data fix every copy must get), first edit the draft's notes and add a line that starts with
+   `Mandatory update`, for example `Mandatory update: fixes a data loss when ...`. Installed copies then install
+   it even with automatic updates off, as soon as no MCP client uses the server or at the next Windows sign-in;
+   a copy that skipped it takes the latest release the same way. Leave the line out of every other release.
 5. Publishing it runs the **MCP Registry** workflow (`.github/workflows/registry.yml`): it downloads the
    release's `.mcpb`, checks it against `SHA256SUMS.txt`, writes `server.json` with that file's URL and SHA-256
    (`packaging/server_json.py`), validates it and publishes it to the official MCP Registry with GitHub OIDC (no

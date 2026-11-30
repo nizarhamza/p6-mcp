@@ -72,3 +72,20 @@ def test_command(monkeypatch):
     monkeypatch.setattr(startup.sys, "frozen", True, raising=False)
     monkeypatch.setattr(startup.sys, "executable", r"C:\Program Files\P6 MCP\p6mcp-settings.exe")
     assert startup.command(False) == r'"C:\Program Files\P6 MCP\p6mcp-settings.exe"'
+
+
+def test_run_once_for_a_waiting_update(key):
+    once = rf"{OWN}\RunOnce"
+    try:
+        assert startup.run_once_for_update(once, key) == startup.command(True)  # no Run entry: start once
+        assert startup.current(once, startup.UPDATE_VALUE) == startup.command(True)
+        assert startup.clear_run_once_for_update(once) is True and startup.current(once, startup.UPDATE_VALUE) is None
+        startup.enable(True, key)
+        assert startup.run_once_for_update(once, key) is None  # the Run entry starts the tray anyway
+        assert startup.current(once, startup.UPDATE_VALUE) is None and startup.clear_run_once_for_update(once) is False
+    finally:
+        import winreg
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, once)
+        except OSError:
+            pass
