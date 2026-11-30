@@ -14,7 +14,7 @@ stay outside this repository.
 
 ## Layout
 
-- The server (75 tools; the former single-file `p6_mcp_server.py`, then `p6mcp/server.py`, split into modules in
+- The server (76 tools; the former single-file `p6_mcp_server.py`, then `p6mcp/server.py`, split into modules in
   3.5.0 without a change in behaviour). Entry point `python -m p6mcp` (`p6mcp/__main__.py`).
   - `p6mcp/server.py`: the facade. It imports the modules below (a tool module registers its tools when imported,
     so the import order is the tool list order), re-exports every name they define (the tests, `remote/server.py`,
@@ -40,7 +40,9 @@ stay outside this repository.
     loading, calendar check, diagnostics), `writes` (write path, link / activity / assignment / UDF edits, deletes,
     EPS), `xer` (read, pre-flight, import, export), `dashboard` (the Excel workbooks).
   - `p6mcp/tools/`: the tools by family, in tool list order: `read`, `analysis`, `engine`, `compare`, `reporting`,
-    `database`, `writes`, `admin`, `xer`, `export`, `eppm`, `shop` (a family's private helpers sit beside its tools).
+    `database`, `writes`, `progress` (`p6_import_progress`: a CSV or Excel progress file read, matched and written
+    through `_act_update` / `_batch` / `_batch_commit`; remembered mappings in `%LOCALAPPDATA%\P6MCP\progress_mappings.json`), `admin`,
+    `xer`, `export`, `eppm`, `shop` (a family's private helpers sit beside its tools).
   - Rules: a module imports the names it uses at the top, from the layers below it (state, constants, registry,
     db, netcache, props, calendar, editlog, wbs_codes, read, engine, analysis, explain, risk, reporting, writes, xer,
     dashboard, then the tool modules; the one call-time import is `registry._preview` from db). A rebound global

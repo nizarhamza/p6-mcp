@@ -693,6 +693,12 @@ class ActEdit(_ActEditKeys, total=False):
 
 
 ActEdits = Annotated[list[ActEdit], Field(min_length=1, description="Activities to change.")]
+# p6_import_progress: field (task_code, actual_start, actual_finish, remaining_duration_days, physical_pct, or the P6
+# column title) -> the file's column header; null leaves a field out
+ProgressMapping = Annotated[dict[str, Optional[str]], Field(
+    description="Field -> column header of the file, e.g. {'task_code': 'Code', 'physical_pct': 'Progress'}; "
+                "null leaves a field out.")]
+DateOrder = Literal["auto", "day_first", "month_first"]  # numeric dates such as 03/04/2026
 
 
 # ----------------------------------------------------------------- new activities (p6_add_activities)

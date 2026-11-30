@@ -20,6 +20,23 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   it. One engine run per option for the whole project (about 1.5 to 3 s on a 3,000 activity project), not one
   run per link. Nothing is applied: the apply path comes later through the batch write tools. Existing tool
   outputs are unchanged.
+- `p6_import_progress`: a progress update from a CSV or Excel file (.csv, .xlsx; also .txt, .tsv, .xlsm), one row
+  per activity, written through the `p6_update_activities` path (dry run with the plan per activity, then one
+  all-or-nothing change, a backup first, one edit log entry per activity; then F9 in P6). Columns are matched from
+  their headers (English, the titles of P6's Excel export, French; case, accents and spaces ignored; the header row
+  found in the first 15 rows) or given with `mapping`; a given mapping is remembered per Project ID in
+  `%LOCALAPPDATA%\P6MCP\progress_mappings.json` once the import is applied, and reused when the headers match
+  (`mapping_source` given / remembered / auto). Fields written: actual start and finish, remaining duration (days
+  of the activity calendar), physical % complete; Duration, Activity and Units % Complete, suspend, resume and
+  expected finish columns are reported under `unsupported`, never written. CSV encoding (UTF-8 with or without
+  BOM, UTF-16, cp1252) and delimiter (, ; tab |) are detected; Excel values are read, never formulas. Dates: ISO,
+  Excel dates and serials, 31-Dec-26 (P6's " A" flag ignored), and numeric dates whose day or month order is read
+  from the whole file (`date_order` when every date reads both ways). Rows left out are listed under `skipped`
+  with the reason (empty, no or unknown Activity ID, repeated activity, completed activity with a remaining
+  duration, finish before start); values equal to the database are left out; an unreadable value stops the
+  whole import. At most 500 changed activities per file. Full profile with writes on; a local edit on a P6 EPPM
+  working copy; refused in XER-only and SQL Server / Oracle modes; not offered to remote clients (the file is on
+  the PC: the upload page takes an XER only). Messages in English and French.
 
 ## [3.7.0] - 2026-11-30
 
