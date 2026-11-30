@@ -49,9 +49,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Changed
 
-- The core skills shipped with the app follow the skill shop at 109bb54: a new `time-impact-analysis` skill (a
-  delay event as a fragnet in the what-if: finish and milestone delays, the driving path; nothing is written) and
-  `schedule-risk` v3 (optional risk events and correlated groups, ranked risk events). 18 core skills.
+- The core skills shipped with the app follow the skill shop at 27c727d: a new `time-impact-analysis` skill (a
+  delay event as a fragnet in the what-if: finish and milestone delays, the driving path; nothing is written),
+  `schedule-risk` v3 (optional risk events and correlated groups, ranked risk events), and `delay-whatif` v3,
+  `schedule-quality-audit` v4 and `time-impact-analysis` v2, whose optional next steps no longer name a write
+  tool. 18 core skills.
 - A shop skill (one with a `reference/spec.json`) is offered when the tools it uses are available: the read tools
   it names and the write tools it calls (a step of its spec or a `p6_x(...)` call in its text). A write tool its
   text only mentions (an optional follow-up such as "apply the fix with p6_add_relationships") no longer hides a
