@@ -18,6 +18,7 @@ except ImportError:  # test stub without pydantic: annotations are never evaluat
 
 from p6mcp.core import state as _state
 from p6mcp.core.constants import REL_TYPES_REV, SUMMARY_TYPES
+from p6mcp.core.writes import MAX_BATCH
 from p6mcp import deprecations as _dep
 from p6mcp.registry import (
     ActivityId, BaselineDates, DanglingKind, DetailArg, DurationBasis, Explain, HcCheck, Limit, NonNegDays, Offset,
@@ -269,7 +270,8 @@ def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset 
     dates, total_float_d, links (the existing ones on that side: code, type, lag_d), suggestion
     {items (format of p6_add_relationships), alternative, reason} or None: the missing SS or FF of a
     ladder pair (SS + FF with the same lag), else an FS from (to) the closest activity of the same WBS
-    finishing before its start (starting after its finish). Proposals only: nothing is written. fields= keeps
+    finishing before its start (starting after its finish). fix_items: the items of every suggestion (all pages,
+    each link once): the items= of one p6_add_relationships call. Proposals only: nothing is written. fields= keeps
     kind, task_code and the keys named."""
     if kind not in get_args(DanglingKind):
         raise ValueError(_t("kind must be start, finish or both"))
@@ -296,8 +298,16 @@ def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset 
     rows.sort(key=lambda r: (r["kind"] != "start", r["task_code"]))
     res = _slice(rows, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief, ("kind", "task_code"))
+    fix, seen = [], set()
+    for r in rows:  # every page: the items of every suggestion, each link once (a ladder pair is found from both ends)
+        for it in (r["suggestion"] or {}).get("items") or []:
+            k = (it.get("predecessor_code"), it.get("successor_code"), it.get("rel_type"), it.get("other_project"))
+            if k not in seen:
+                seen.add(k)
+                fix.append(it)
     res.update(counts={k: sum(r["kind"] == k for r in rows) for k in ("start", "finish") if kind in (k, "both")},
-               with_suggestion=sum(r["suggestion"] is not None for r in rows), schedule_state=_schedule_state(con, pid),
+               with_suggestion=sum(r["suggestion"] is not None for r in rows), fix_items=fix[:MAX_BATCH],
+               schedule_state=_schedule_state(con, pid),
                note=_t("Suggestions are proposals: check them, then pass the items to p6_add_relationships (dry run "
                        "first)."))
     return res
@@ -511,7 +521,9 @@ def p6_redundant_links(project: ProjectId, categories: Optional[list[RedundantCa
     ids=), predecessor, successor, type, lag_d, categories, detail, drives (early gap 0: removing it moves dates; P6
     also places completed activities), sole_predecessor / sole_successor (removing it alone leaves an open end).
     side_effects: open activities left without predecessor or successor if every listed link (all pages) were
-    removed. counts per category. Read only."""
+    removed. counts per category. fix_ids: the task_pred_id values that can go together (all pages, in the order
+    listed): links that do not drive, kept only while every open activity keeps a predecessor and a successor;
+    the ids= of one p6_delete_relationships call. Read only."""
     flds, brief = _row_fields(fields, REDUNDANT_ROW), _brief_on(detail)
     cats = REDUNDANT_CATEGORIES if categories is None else list(dict.fromkeys(
         [categories] if isinstance(categories, str) else categories))
@@ -581,11 +593,30 @@ def p6_redundant_links(project: ProjectId, categories: Optional[list[RedundantCa
                 side[key].append({"project": d["project"], "task_code": d["task_code"], "task_name": d["task_name"],
                                   "task_type": d["task_type"]})
     side["count"] = len(side["no_predecessor"]) + len(side["no_successor"])
+    # fix_ids: in the order listed, the links that do not drive and whose removal, with the ones kept before, leaves
+    # every open activity with a predecessor and a successor (LOE and WBS summary links do not count)
+    fix: list[int] = []
+    taken: set[int] = set()
+    for r in rows:
+        lk = byid[r["task_pred_id"]]
+        if r["drives"]:
+            continue
+        ok = True
+        for t, mine, other in ((lk["succ"], net.by_succ, "pred"), (lk["pred"], net.by_pred, "succ")):
+            d = net.t[t]
+            if d["status_code"] == "TK_Complete" or net.summary(d):
+                continue
+            if not [x for x in mine.get(t, []) if x["id"] not in taken and x["id"] != lk["id"]
+                    and not net.summary(net.t[x[other]])]:
+                ok = False
+        if ok:
+            taken.add(lk["id"])
+            fix.append(lk["id"])
     side["note"] = _t("if every listed link (all pages) were removed; LOE and WBS summary links do not count")
     res = _slice(rows, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief, ("task_pred_id",))
     res.update(counts={c: sum(c in r["categories"] for r in rows) for c in cats}, categories=cats,
-               side_effects=side, schedule_state=_schedule_state(con, pid),
+               side_effects=side, fix_ids=fix[:MAX_BATCH], schedule_state=_schedule_state(con, pid),
                note=_t("Candidates only: check drives and side_effects, then pass the task_pred_id values to "
                        "p6_delete_relationships(ids=...)."))
     return res
