@@ -1336,5 +1336,6 @@
  "{why} Nothing was switched.": "{why} Rien n'a été basculé.",
  "{why}. Fix the list in MCP for Primavera P6 Settings (Database).": "{why}. Corrigez la liste dans les Paramètres de MCP for Primavera P6 (Base de données).",
  "{name}: no health snapshot {ref!r}; the latest ones of {project}: {ids}": "{name} : aucun instantané de contrôle de qualité {ref!r} ; les derniers de {project} : {ids}",
- "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...): it runs the check and compares it with that snapshot ('latest', 'previous' or an id).": "p6_health_check_compare a été supprimé en 4.0 : utilisez p6_health_check(project, compare_with=...) : il lance le contrôle et le compare avec cet instantané ('latest', 'previous' ou un identifiant)."
+ "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...): it runs the check and compares it with that snapshot ('latest', 'previous' or an id).": "p6_health_check_compare a été supprimé en 4.0 : utilisez p6_health_check(project, compare_with=...) : il lance le contrôle et le compare avec cet instantané ('latest', 'previous' ou un identifiant).",
+ "this skill is made for MCP for Primavera P6 up to {top} (this is {version})": "cette compétence est faite pour MCP for Primavera P6 jusqu'à {top} (celui-ci est {version})"
 }
