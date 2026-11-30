@@ -12,23 +12,24 @@ from typing import Mapping, Optional, get_args
 
 from p6mcp.core.constants import _cstr_label, HARD_CSTR_SET, LOOKAHEAD_DAYS, STATUS_NAMES, SUMMARY_TYPES, TYPE_NAMES
 from p6mcp.registry import (
-    ActFields, BaselineDates, DateStr, DateTimeStr, DetailArg, FloatEdges, GroupBy, Level, Limit, Measure, MsCodes,
-    MsOrder, NonNegDays, Offset, Period, ProjectId, ProjectIds, SampleSize, _tool, TrendMs, TrendProjects, WindowDays,
-    WindowWeeks,
+    ActFields, ActivityId, BaselineDates, DateStr, DateTimeStr, DetailArg, FloatEdges, GroupBy, Level, Limit, Measure,
+    MsCodes, MsOrder, NonNegDays, Offset, Period, PORTFOLIO_FIELDS, PortfolioFields, PortfolioProjects, PortfolioSort,
+    ProjectId, ProjectIds, SampleSize, _tool, TrendMs, TrendProjects, WindowDays, WindowWeeks,
 )
 from p6mcp.core.db import (
     _act_from, _act_row, _alive, _all_rows, _baseline_pid, _brief, _brief_on, _check_page, _cols, _connect, _days,
-    _db_dt, _dict, _env, _fmt_dt, _num, _page, _parse_dt, _prefer, _project_id, _slice,
+    _db_dt, _dict, _env, _fmt_dt, _num, _page, _parse_dt, _prefer, _project_id, _slice, _task,
 )
 from p6mcp.core.calendar import _calendars
 from p6mcp.core.editlog import _schedule_state
 from p6mcp.core.wbs_codes import _act_agg_sql, _code_filter, _code_tree, _code_type, _merge_agg, _wbs_tree
-from p6mcp.core.read import _critical_clause
+from p6mcp.core.read import _critical_clause, _expense_row, _expense_sql
 from p6mcp.core.engine import ENGINE_VERSION, _float_walk, GAP_TOL_H, _net_load
 from p6mcp.core.reporting import (
-    _available, _code_list, _cost_ev, _cum, _curve_items, _ev_map, _float_bucket, _float_edges, _float_labels,
-    _group_row, _la_query, LOAD_KIND_ORDER, _measure_rows, MS_VS, _period_edges, RSRC_KINDS, _rsrc_limits, _Spread,
-    _spread_note, _summary, _trend, TREND_MAX, _trend_series, _value_at,
+    _available, _code_list, _cost_ev, _cum, _curve_items, _dcma_score, _ev_map, _float_bucket, _float_edges,
+    _float_labels, _group_row, _la_query, LOAD_KIND_ORDER, _measure_rows, MS_VS, _period_edges, PORTFOLIO_MAX,
+    _portfolio_eps, _portfolio_row, _portfolio_totals, RSRC_KINDS, _rsrc_limits, _Spread, _spread_note, _summary, _trend,
+    TREND_MAX, _trend_series, _value_at,
 )
 from p6mcp.tools.read import p6_list_projects
 from p6mcp.messages import _join, _t
@@ -532,6 +533,99 @@ def p6_trend(projects: Optional[TrendProjects] = None, eps: Optional[str] = None
             "engine_version": ENGINE_VERSION if dcma else None, "notes": t["notes"]}
 
 
+def _portfolio_names(projects, eps: Optional[str]) -> list[str]:
+    """Project IDs of a portfolio: the projects of the EPS node eps and of every EPS below it (baselines and
+    templates left out, as p6_list_projects), or projects= as given (each once, no EPS node)."""
+    if (projects is None) == (eps is None):
+        raise ValueError(_t("Give eps= (an EPS ID) or projects= (a list of Project IDs), one of them"))
+    if eps is not None:
+        names = [r["proj_short_name"] for r in _all_rows(p6_list_projects, PORTFOLIO_MAX + 1, eps=eps,
+                                                         exclude_templates=True)[1]]
+    else:
+        if isinstance(projects, str) or not isinstance(projects, (list, tuple)):
+            raise ValueError(_t("projects must be a list of Project IDs"))
+        names = [str(p).strip() for p in projects]
+        twice = sorted({n for i, n in enumerate(names) if n in names[:i]})
+        if twice:
+            raise ValueError(_t("Project IDs given twice: {twice}", twice=twice))
+        if not names:
+            raise ValueError(_t("projects is empty: give at least one Project ID"))
+    if len(names) > PORTFOLIO_MAX:
+        raise ValueError(_t("A portfolio holds at most {cap} projects: pick an EPS lower in the tree or list the "
+                            "projects with projects=.", cap=PORTFOLIO_MAX))
+    return names
+
+
+PORTFOLIO_SORT = {  # sort key of a row, then Project ID: nulls last
+    "eps": lambda r: (r["_rank"],), "project": lambda r: (),
+    "finish_variance": lambda r: (r["finish_variance_wd"] is None, -(r["finish_variance_wd"] or 0)),
+    "float": lambda r: (r["min_float_d"] is None, r["min_float_d"] or 0),
+    "spi": lambda r: (r["spi"] is None, r["spi"] or 0)}
+
+
+@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+def p6_portfolio(eps: Optional[str] = None, projects: Optional[PortfolioProjects] = None, sort: PortfolioSort = "eps",
+                 dcma: bool = False, fields: Optional[PortfolioFields] = None, offset: Offset = 0,
+                 limit: Limit = 50) -> dict:
+    """Portfolio view: one row per project, eps= an EPS ID (that EPS node and every EPS below it; baselines and
+    template projects left out) or projects= a list of Project IDs, one of them (at most 200 projects). One page
+    {total, offset, returned, next_offset, rows, source, eps, sort, totals, engine_version, notes}; values of the
+    last F9 of each project, every figure of a project from one read snapshot, as p6_project_summary. Row:
+    project, name, eps_id, eps_path, status (of the project WBS node), data_date, last_schedule_date, start (first
+    actual, else early start), finish (scheduled finish), must_finish, finish_vs_must_finish_wd, baseline (the
+    project baseline), baseline_finish, finish_variance_wd / _cd (scheduled finish minus the baseline's, working
+    days of the project calendar and calendar days, positive = later), min_float_d (lowest total float of the open
+    activities, LOE and WBS summary left out, days of each calendar), negative_float and critical (open activities,
+    project definition), open_activities, pct_complete and pct_basis (p6_project_summary primary %), spi (units, as
+    p6_project_summary baseline.spi_units), spi_cost and cpi (cost earned value, None without costs), stale
+    (changed by this server after its F9), links_in / links_out (relationships from and to other projects),
+    linked_projects, dcma {points, grade, failed, bei, bei_pass} as p6_health_check with its defaults, for the
+    rows of the page only and with dcma=True (about 1 s per large project), else None. sort: 'eps' (EPS tree order,
+    default), 'project', 'finish_variance' (latest first), 'float' (lowest first) or 'spi' (lowest first); then
+    Project ID, nulls last. fields= keeps project plus the keys named. totals cover every project, any page:
+    projects, late_vs_baseline, no_baseline, late_vs_must_finish, negative_float, behind_spi (spi below 1),
+    behind_spi_cost, cpi_below_1, stale, links_in, links_out, worst_finish_variance, lowest_float."""
+    if sort not in PORTFOLIO_SORT:
+        raise ValueError(_t("sort must be one of {sorts}", sorts=list(PORTFOLIO_SORT)))
+    if isinstance(fields, str):
+        fields = [fields]
+    bad = [f for f in fields or () if f not in PORTFOLIO_FIELDS]
+    if bad:
+        raise ValueError(_t("Unknown fields {bad}; fields are {known}", bad=bad, known=list(PORTFOLIO_FIELDS)))
+    offset, limit = _check_page(offset, limit)
+    names = _portfolio_names(projects, eps)
+    con = _connect()
+    rows, pids = [], {}
+    for name in names:
+        con.execute("BEGIN")  # one snapshot per project
+        try:
+            pid = _project_id(con, name)
+            if con.execute("SELECT 1 FROM PROJECT WHERE proj_id = ? AND project_flag = 'N'", (pid,)).fetchone():
+                raise ValueError(_t("{n} is an EPS node: pass eps={n!r} for the projects below it", n=name))
+            rows.append(_portfolio_row(con, pid, name, _portfolio_eps(con)))
+            pids[name] = pid
+        finally:
+            con.rollback()
+    rows.sort(key=lambda r: (*PORTFOLIO_SORT[sort](r), r["project"]))
+    page = rows[offset:offset + limit]
+    if dcma:
+        for r in page:
+            con.execute("BEGIN")
+            try:
+                r["dcma"] = _dcma_score(con, pids[r["project"]], None)
+            finally:
+                con.rollback()
+    totals = _portfolio_totals(rows)
+    keep = None if fields is None else {"project", *fields}
+    out = [{k: v for k, v in r.items() if k != "_rank" and (keep is None or k in keep)} for r in page]
+    notes = []
+    if totals["no_baseline"]:
+        notes.append(_t("{n} of {total} projects have no project baseline: their finish variance and SPI are null "
+                        "(set one in P6).", n=totals["no_baseline"], total=len(rows)))
+    return {**_env(len(rows), offset, out), "source": "eps=" if eps is not None else "projects=", "eps": eps,
+            "sort": sort, "totals": totals, "engine_version": ENGINE_VERSION if dcma else None, "notes": notes}
+
+
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_float_analysis(project: ProjectId, edges_days: Optional[FloatEdges] = None, include_milestones: bool = True,
                       wbs_name_contains: Optional[str] = None, code_type: Optional[str] = None,
@@ -671,6 +765,57 @@ def p6_resource_summary(project: ProjectId, resource: Optional[str] = None, offs
                        "nonlabor), not time-phased (p6_resource_loading spreads them per period against max units). "
                        "Quantity totals cover labor and nonlabor only: material quantities stay in their own rows and "
                        "unit. Values of the last F9 and progress update."))
+    return res
+
+
+@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+def p6_list_expenses(project: ProjectId, task_code: Optional[ActivityId] = None, category: Optional[str] = None,
+                     offset: Offset = 0, limit: Limit = 100) -> dict:
+    """Expenses of a project (P6 activity expenses, PROJCOST), one page: {total, offset, returned, next_offset,
+    rows, totals, by_category, note}, by Activity ID then expense name. Row: cost_item_id, task_code, task_name,
+    expense, category (expense category), cost_account, budgeted_cost, actual_cost, remaining_cost,
+    at_completion_cost (actual + remaining), budgeted_units, actual_units and remaining_units (cost / price per
+    unit: P6 stores only the budgeted units), unit, price_per_unit, accrual ('start', 'end' or 'uniform' over the
+    activity), auto_compute_actuals, vendor, po_number, description (HTML as plain text, first 500 characters;
+    description_truncated). task_code= one activity, category= one expense category (case ignored). totals and
+    by_category (costs per category, largest at completion first) cover every expense the filters keep, any page.
+    One activity's expenses are also in p6_get_activity."""
+    con = _connect()
+    pid = _project_id(con, project)
+    if not {"cost_item_id", "task_id"} <= _cols(con, "PROJCOST"):
+        raise ValueError(_t("This database has no expenses table (PROJCOST)."))
+    base = _expense_sql(con) + " AND t.proj_id = ?"
+    q, args = base, [pid]
+    if task_code:
+        _task(con, project, task_code)  # an unknown Activity ID is refused
+        q += " AND t.task_code = ?"
+        args.append(task_code)
+    if category is not None:
+        q = f"SELECT * FROM ({q}) WHERE category = ? COLLATE NOCASE"
+        args.append(str(category).strip())
+    con.execute("BEGIN")  # page, totals and categories from one snapshot
+    try:
+        if category is not None and not con.execute(f"SELECT 1 FROM ({q})", args).fetchone():
+            known = sorted({r[0] for r in con.execute(f"SELECT category FROM ({base})", (pid,)) if r[0]})
+            raise ValueError(_t("No expense of {project} in category {category!r}; categories used: {known}",
+                                project=project, category=category, known=known))
+        res = _page(con, f"SELECT * FROM ({q}) ORDER BY task_code, cost_name, cost_item_id", args, offset, limit,
+                    _expense_row)
+        agg = ("COUNT(*) AS n, COUNT(DISTINCT task_id) AS acts, SUM(COALESCE(target_cost, 0)) AS b, "
+               "SUM(COALESCE(act_cost, 0)) AS a, SUM(COALESCE(remain_cost, 0)) AS r")
+        tot = con.execute(f"SELECT {agg} FROM ({q})", args).fetchone()
+        cats = con.execute(f"SELECT category, {agg} FROM ({q}) GROUP BY category ORDER BY SUM(COALESCE(act_cost, 0) "
+                           "+ COALESCE(remain_cost, 0)) DESC, category", args).fetchall()
+    finally:
+        con.rollback()
+    r2 = lambda v: round(float(v or 0), 2) + 0.0  # noqa: E731
+
+    def figures(r: sqlite3.Row) -> dict:
+        return {"expenses": r["n"], "activities": r["acts"], "budgeted_cost": r2(r["b"]), "actual_cost": r2(r["a"]),
+                "remaining_cost": r2(r["r"]), "at_completion_cost": r2((r["a"] or 0) + (r["r"] or 0))}
+    res.update(totals=figures(tot), by_category=[{"category": c["category"], **figures(c)} for c in cats],
+               note=_t("Costs as stored on the expenses (values of the last progress update). Cost earned value "
+                       "counts them: p6_project_summary cost and p6_progress_curve measure='cost'."))
     return res
 
 

@@ -232,8 +232,76 @@ def _memo_row(r: sqlite3.Row) -> dict:
     return {"topic": r["memo_type"], "text": text[:500], "truncated": len(text) > 500}
 
 
+# ----------------------------------------------------------------- activity steps (TASKPROC) and expenses (PROJCOST)
+
+MEMO_CAP = 500  # characters of a notebook, step or expense description in a result
+ACCRUAL = {"CL_Start": "start", "CL_End": "end", "CL_Uniform": "uniform"}  # PROJCOST.cost_load_type (Accrual Type)
+STEP_COLS = ("proc_id", "seq_num", "proc_name", "proc_wt", "complete_pct", "complete_flag", "proc_descr")
+EXPENSE_COLS = ("cost_item_id", "task_id", "cost_name", "cost_type_id", "acct_id", "target_cost", "act_cost",
+                "remain_cost", "target_qty", "qty_name", "cost_per_qty", "cost_load_type", "auto_compute_act_flag",
+                "vendor_name", "po_number", "cost_descr")
+
+
+def _sel(con, table: str, alias: str, cols: Sequence[str]) -> str:
+    """Select list of cols of table alias: a column this P6 version lacks is NULL."""
+    have = _cols(con, table)
+    return ", ".join(f"{alias}.{c} AS {c}" if c in have else f"NULL AS {c}" for c in cols)
+
+
+def _descr(v) -> tuple[Optional[str], bool]:
+    """(description as plain text cut at MEMO_CAP, cut) of a step or expense description (HTML as notebooks)."""
+    text = _memo_text(v) if v is not None else ""
+    return (text[:MEMO_CAP] or None), len(text) > MEMO_CAP
+
+
+def _step_sql(con) -> str:
+    """Steps (TASKPROC) of activity ? in P6 order (sequence, then id)."""
+    return (f"SELECT {_sel(con, 'TASKPROC', 's', STEP_COLS)} FROM TASKPROC s WHERE s.task_id = ?"
+            + _alive(con, "TASKPROC", "s") + " ORDER BY s.seq_num, s.proc_id")
+
+
+def _step_row(r: sqlite3.Row) -> dict:
+    """A step as P6 shows it: name, weight, % complete, completed flag, description (HTML as plain text)."""
+    text, cut = _descr(r["proc_descr"])
+    return {"proc_id": r["proc_id"], "seq": r["seq_num"], "step": r["proc_name"], "weight": r["proc_wt"],
+            "pct_complete": r["complete_pct"], "completed": r["complete_flag"] == "Y", "description": text,
+            "description_truncated": cut}
+
+
+def _expense_sql(con) -> str:
+    """SELECT ... FROM ... WHERE (alive rows) of expense rows, for _expense_row: PROJCOST e with its activity t,
+    its category (COSTTYPE ct) and cost account (ACCOUNT ac) when the database has them. The caller adds its own
+    conditions (AND ...) and ORDER BY."""
+    ec = _cols(con, "PROJCOST")
+    cat = {"cost_type_id", "cost_type"} <= _cols(con, "COSTTYPE") and "cost_type_id" in ec
+    acct = {"acct_id", "acct_short_name"} <= _cols(con, "ACCOUNT") and "acct_id" in ec
+    return (f"SELECT {_sel(con, 'PROJCOST', 'e', EXPENSE_COLS)}, t.task_code AS task_code, t.task_name AS task_name, "
+            f"{'ct.cost_type' if cat else 'NULL'} AS category, {'ac.acct_short_name' if acct else 'NULL'} AS cost_account "
+            "FROM PROJCOST e JOIN TASK t ON t.task_id = e.task_id"
+            + (" LEFT JOIN COSTTYPE ct ON ct.cost_type_id = e.cost_type_id" + _alive(con, "COSTTYPE", "ct") if cat else "")
+            + (" LEFT JOIN ACCOUNT ac ON ac.acct_id = e.acct_id" + _alive(con, "ACCOUNT", "ac") if acct else "")
+            + " WHERE 1=1" + _alive(con, "PROJCOST", "e") + _alive(con, "TASK", "t"))
+
+
+def _expense_row(r: sqlite3.Row) -> dict:
+    """An expense as P6 shows it: budgeted, actual, remaining and at completion cost; budgeted units as stored,
+    actual and remaining units = cost / price per unit (P6 stores no expense units beside the budget), accrual."""
+    text, cut = _descr(r["cost_descr"])
+    price = _num(r["cost_per_qty"])
+    units = lambda c: round(float(c) / price, 4) if price and c is not None else None  # noqa: E731
+    return {"cost_item_id": r["cost_item_id"], "task_code": r["task_code"], "task_name": r["task_name"],
+            "expense": r["cost_name"], "category": r["category"], "cost_account": r["cost_account"],
+            "budgeted_cost": r["target_cost"], "actual_cost": r["act_cost"], "remaining_cost": r["remain_cost"],
+            "at_completion_cost": _plus(r["act_cost"], r["remain_cost"]), "budgeted_units": r["target_qty"],
+            "actual_units": units(r["act_cost"]), "remaining_units": units(r["remain_cost"]), "unit": r["qty_name"],
+            "price_per_unit": r["cost_per_qty"], "accrual": ACCRUAL.get(r["cost_load_type"], r["cost_load_type"]),
+            "auto_compute_actuals": None if r["auto_compute_act_flag"] is None else r["auto_compute_act_flag"] == "Y",
+            "vendor": r["vendor_name"], "po_number": r["po_number"], "description": text,
+            "description_truncated": cut}
+
+
 def _act_details(con, task_id: int) -> tuple[dict, list[str]]:
-    """({assignments, codes, udfs, notebooks}, names of the lists cut at ACT_LINKS_CAP) of one
+    """({assignments, codes, udfs, notebooks, steps, expenses}, names of the lists cut at ACT_LINKS_CAP) of one
     activity. A list whose tables this P6 version lacks is empty."""
     al = functools.partial(_alive, con)
     unit, code, role = ("NULL", ""), ("NULL", ""), ("NULL", "")
@@ -268,6 +336,9 @@ def _act_details(con, task_id: int) -> tuple[dict, list[str]]:
          "SELECT mt.memo_type, m.task_memo FROM TASKMEMO m LEFT JOIN MEMOTYPE mt ON mt.memo_type_id = m.memo_type_id"
          + al("MEMOTYPE", "mt") + " WHERE m.task_id = ?" + al("TASKMEMO", "m") + " ORDER BY mt.seq_num, m.memo_id",
          _memo_row),
+        ("steps", ("TASKPROC",), _step_sql(con), _step_row),
+        ("expenses", ("PROJCOST",), _expense_sql(con) + " AND e.task_id = ? ORDER BY e.cost_name, e.cost_item_id",
+         lambda r: {k: v for k, v in _expense_row(r).items() if k not in ("task_code", "task_name")}),
     )
     out, cut = {}, []
     for key, tables, sql, fn in specs:
@@ -276,6 +347,9 @@ def _act_details(con, task_id: int) -> tuple[dict, list[str]]:
         out[key] = [fn(r) for r in rows[:ACT_LINKS_CAP]]
         if len(rows) > ACT_LINKS_CAP:
             cut.append(key)
+    for key in ("steps", "expenses"):  # 3.8.0 keys: only when the activity has some (3.7.0 outputs unchanged)
+        if not out[key]:
+            del out[key]
     return out, cut
 
 

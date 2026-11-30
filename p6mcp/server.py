@@ -121,7 +121,8 @@ from p6mcp.core.wbs_codes import (  # noqa: F401  (re-exported)
     _eps_wbs_id, _guid, _merge_agg, _name_sep, _rollup, _wbs_tree,
 )
 from p6mcp.core.read import (  # noqa: F401  (re-exported)
-    _act_details, _critical_clause, _lag_arg, _memo_row, _memo_text, _plus, _rel_code, _rel_page, _rel_row_fn, _rel_sql,
+    ACCRUAL, _act_details, _critical_clause, _descr, EXPENSE_COLS, _expense_row, _expense_sql, _lag_arg, MEMO_CAP,
+    _memo_row, _memo_text, _plus, _rel_code, _rel_page, _rel_row_fn, _rel_sql, _sel, STEP_COLS, _step_row, _step_sql,
     UDF_CMP, _udf_col, _udf_filter, _udf_out, _udf_row, _udf_type, _udf_values, _wbs_of,
 )
 from p6mcp.core.engine import (  # noqa: F401  (re-exported)
@@ -151,9 +152,11 @@ from p6mcp.core.risk import (  # noqa: F401  (re-exported)
 )
 from p6mcp.core.reporting import (  # noqa: F401  (re-exported)
     _available, _bl_planned_by_wbs, _cal_check_read, _code_list, _cost_ev, COST_SOURCE_OF, COST_SOURCES, _cum,
-    _curve_items, CURVE_POINTS, _curve_shape, _diag_schema, ETC_FORMULAS, _etc_setting, _etc_technique, ETC_TECHNIQUES,
+    _curve_items, CURVE_POINTS, _curve_shape, _dcma_score, _diag_schema, ETC_FORMULAS, _etc_setting, _etc_technique,
+    ETC_TECHNIQUES,
     EV_CURVE_TOKEN, _ev_map, _ev_pct, EV_TECHNIQUES, _expense_rows, _float_bucket, _float_edges, _float_labels,
-    _group_row, _holidays, _la_query, LOAD_KIND_ORDER, _measure_rows, MS_VS, _perf_pct, _period_edges, RSRC_KINDS,
+    _group_row, _holidays, _la_query, LOAD_KIND_ORDER, _measure_rows, MS_VS, _perf_pct, _period_edges, PORTFOLIO_MAX,
+    _portfolio_eps, _portfolio_row, _portfolio_totals, RSRC_KINDS,
     _rsrc_limits, _shape_at, _Spread, _spread_cal, _spread_note, SPREAD_RULES, _summary, _trend, _trend_changes,
     _trend_check, _trend_float, TREND_HEAD, _trend_head, TREND_MAX, _trend_ms, TREND_MS_CAP, _trend_series, _value_at,
     _week_diff,
@@ -202,7 +205,8 @@ from p6mcp.tools.engine import p6_out_of_sequence  # noqa: F401  (re-exported)
 from p6mcp.tools.compare import p6_compare_projects, p6_update_integrity  # noqa: F401  (re-exported)
 from p6mcp.tools.reporting import (  # noqa: F401  (re-exported)
     p6_float_analysis, p6_group_summary, p6_lookahead, p6_milestones, p6_progress_curve, p6_project_summary,
-    p6_resource_loading, p6_resource_summary, p6_trend, _trend_names,
+    p6_list_expenses, p6_portfolio, _portfolio_names, PORTFOLIO_SORT, p6_resource_loading, p6_resource_summary,
+    p6_trend, _trend_names,
 )
 from p6mcp.tools.database import (  # noqa: F401  (re-exported)
     p6_calendar_check, p6_diagnose, p6_list_calendars, p6_pmdb_refresh, p6_schedule_options, p6_sql_select,

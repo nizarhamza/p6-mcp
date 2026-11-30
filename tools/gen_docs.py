@@ -21,7 +21,7 @@ from p6mcp import policy  # noqa: E402
 from p6mcp import server  # noqa: E402
 
 GROUPS: list[tuple[str, list[str]]] = [
-    ("Projects and structure", ["p6_list_projects", "p6_list_eps", "p6_project_summary", "p6_list_wbs",
+    ("Projects and structure", ["p6_list_projects", "p6_list_eps", "p6_project_summary", "p6_portfolio", "p6_list_wbs",
                                 "p6_list_calendars", "p6_calendar_check", "p6_list_udfs",
                                 "p6_schedule_options"]),
     ("Activities and relationships", ["p6_query_activities", "p6_get_activity", "p6_get_relationships",
@@ -31,7 +31,8 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("Schedule quality", ["p6_health_check", "p6_health_check_compare", "p6_dangling", "p6_redundant_links",
                           "p6_progress_check", "p6_out_of_sequence"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
-                                "p6_resource_loading", "p6_export_dashboard", "p6_export_lookahead"]),
+                                "p6_resource_loading", "p6_list_expenses", "p6_export_dashboard",
+                                "p6_export_lookahead"]),
     ("Comparison, what-if and risk", ["p6_compare_projects", "p6_update_integrity", "p6_trend", "p6_cpm_validate",
                                       "p6_schedule_whatif", "p6_schedule_risk"]),
     ("XER files", ["p6_inspect_xer", "p6_import_xer", "p6_export_xer"]),
@@ -56,6 +57,9 @@ SUMMARY = {
     "p6_list_eps": "EPS tree with depth, path and project counts",
     "p6_project_summary": "One-call overview: dates, activity counts, critical counts, % complete by units, physical "
                           "and duration, baseline variance and SPI",
+    "p6_portfolio": "Portfolio view of an EPS or a list of projects: one row per project with finish variance, "
+                    "float, critical count, % complete, SPI, CPI, stale flag, cross-project links and optional DCMA "
+                    "score, with totals",
     "p6_list_wbs": "WBS tree in P6 order with roll-ups: activities, dates, float, units % and baseline planned %",
     "p6_list_calendars": "Calendars with work week, hours per day and holiday exceptions",
     "p6_calendar_check": "Checks the calendars a project uses: holidays one calendar works and another does not, "
@@ -65,7 +69,7 @@ SUMMARY = {
     "p6_query_activities": "Search activities by name, Activity ID, WBS, status, total float, dates, activity "
                            "code or UDF, with chosen columns",
     "p6_get_activity": "Everything about one activity: dates, durations, float, constraints, logic, resources, "
-                       "codes, UDFs, notebooks",
+                       "codes, UDFs, notebooks, steps and expenses",
     "p6_get_relationships": "Predecessors and successors of an activity, lags in hours and days",
     "p6_lookahead": "What starts, finishes or is in progress in the next weeks, critical work flagged",
     "p6_milestones": "Milestones against the baseline: variance in working and calendar days, float, critical",
@@ -87,6 +91,8 @@ SUMMARY = {
     "p6_group_summary": "Activities, units and dates grouped by status, type, WBS level or activity code",
     "p6_resource_summary": "Units and costs per resource, and activities per status",
     "p6_resource_loading": "Units per resource and month or week against max units: over-allocated periods and peaks",
+    "p6_list_expenses": "Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with "
+                        "totals by expense category",
     "p6_export_dashboard": "Excel project controls dashboard: one A3 page with charts, plus detail sheets",
     "p6_export_lookahead": "Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical "
                            "work in red, data date marked",

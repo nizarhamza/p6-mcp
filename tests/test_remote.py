@@ -71,6 +71,7 @@ def test_every_tool_has_a_remote_decision(server):
     assert kinds["p6_eppm_pull"] == "write" and kinds["p6_list_projects"] == "read"
     assert kinds["p6_pmdb_refresh"] == "write"  # rewrites the local copy: remote edits switch + scope, as a pull
     assert kinds["p6_trend"] == "read"  # 3.5.0: read only, offered to remote clients
+    assert kinds["p6_portfolio"] == kinds["p6_list_expenses"] == "read"  # 3.8.0: read only, offered remotely
     # 3.6.0: activity code values and WBS moves are writes, as p6_update_activities: remote writes switch + scope
     assert kinds["p6_update_activity_codes"] == kinds["p6_move_activities"] == "write"
     assert policy.REMOTE_FILE_TOOLS == EXPECTED_FILES and kinds["p6_import_xer"] == "write"
@@ -166,6 +167,8 @@ LIST_TOOLS = {"p6_list_projects": {}, "p6_list_eps": {}, "p6_list_wbs": {"projec
               "p6_milestones": {"project": "DEMO-A"}, "p6_group_summary": {"project": "DEMO-A"},
               "p6_resource_summary": {"project": "DEMO-A"}, "p6_resource_loading": {"project": "DEMO-A"},
               "p6_calendar_check": {"project": "DEMO-A"}, "p6_out_of_sequence": {"project": "DEMO-A"},
+              "p6_portfolio": {"eps": "EPS-DEMO", "dcma": True},
+              "p6_list_expenses": {"project": "DEMO-A"},
               "p6_sql_select": {"sql": "SELECT * FROM TASK"}}
 
 

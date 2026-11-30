@@ -20,7 +20,7 @@ from p6mcp.core.db import (
 from p6mcp.core.props import _blob_text, _p6_tree
 from p6mcp.core.calendar import _Cal, _calendars, _shift_txt, WEEKDAYS
 from p6mcp.core.editlog import _schedule_state
-from p6mcp.core.wbs_codes import _code_filter, _rollup
+from p6mcp.core.wbs_codes import _code_filter, _eps_tree, _rollup
 from p6mcp.core.read import _critical_clause
 from p6mcp.core.engine import CPM_TF_TOL_H
 from p6mcp.core.analysis import _cmp_acts, _cmp_links, _dcma, _dcma_settings, HC_UNSCORED, LINK_KEY, _weighted_score
@@ -898,6 +898,21 @@ def _trend_changes(con, pid: int, oid: int) -> dict:
             "links_added": ln[0], "links_removed": ln[1], "durations_cut": cut}
 
 
+def _dcma_score(con, pid: int, baseline: Optional[str]) -> dict:
+    """{points, grade, failed, bei, bei_pass} of p6_health_check with its defaults, inside the caller's snapshot (no
+    snapshot saved; key_dates is information only: left out, so failed and the weighted score equal the health
+    check's): the DCMA figures of p6_trend and p6_portfolio."""
+    bid = _baseline_pid(con, pid, baseline)
+    cfg = _dcma_settings(con, pid, {}, None)
+    checks = _dcma(con, pid, bid, cfg, "current", "remaining")[0]
+    if "critical_path_test" not in cfg["disabled"]:
+        checks["critical_path_test"] = _cpt(con, pid)
+    score = _weighted_score(checks)
+    return {"points": score["points"], "grade": score["grade"],
+            "failed": [k for k, v in checks.items() if v.get("pass") is False and k not in HC_UNSCORED],
+            "bei": checks["bei"].get("value"), "bei_pass": checks["bei"].get("pass")}
+
+
 def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str]], ms_mode: str, near: float,
            dcma: bool, page: range) -> dict:
     """{rows, milestones, notes} of p6_trend: the rows of the updates whose index is in page (every figure of an
@@ -916,13 +931,8 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
             if i in page:
                 it["summary"] = _summary(con, u["pid"], u["project"], baseline)
                 it["float"] = _trend_float(con, u["pid"], near)
-                if dcma:  # as p6_health_check with its defaults (key_dates is information only: left out)
-                    bid = _baseline_pid(con, u["pid"], baseline)
-                    cfg = _dcma_settings(con, u["pid"], {}, None)
-                    checks = _dcma(con, u["pid"], bid, cfg, "current", "remaining")[0]
-                    if "critical_path_test" not in cfg["disabled"]:
-                        checks["critical_path_test"] = _cpt(con, u["pid"])
-                    it["checks"] = checks
+                if dcma:
+                    it["dcma"] = _dcma_score(con, u["pid"], baseline)
             info.append(it)
         finally:
             con.rollback()
@@ -993,11 +1003,7 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
                "negative_float": cr["negative_float"], "total_float": it["float"]["total_float"], "dcma": None,
                "milestones": items, "changes": None}
         if dcma:
-            ch = it["checks"]
-            score = _weighted_score(ch)
-            row["dcma"] = {"points": score["points"], "grade": score["grade"],
-                           "failed": [k for k, v in ch.items() if v.get("pass") is False and k not in HC_UNSCORED],
-                           "bei": ch["bei"].get("value"), "bei_pass": ch["bei"].get("pass")}
+            row["dcma"] = it["dcma"]
         rows.append(row)
     for row in rows:  # changes since the previous update: both projects in one snapshot
         i = row["update"] - 1
@@ -1012,6 +1018,68 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
         finally:
             con.rollback()
     return {"rows": rows, "milestones": followed, "notes": notes}
+
+
+# ----------------------------------------------------------------- portfolio view (p6_portfolio)
+
+PORTFOLIO_MAX = 200  # projects in one portfolio (every row is computed: sorting and totals cover them all)
+
+
+def _portfolio_eps(con) -> dict[int, tuple[int, dict]]:
+    """{EPS PROJWBS wbs_id: (tree order, EPS node of _eps_tree)}: where a project node's parent_wbs_id sits."""
+    return {n["wbs_id"]: (i, n) for i, n in enumerate(_eps_tree(con))}
+
+
+def _portfolio_row(con, pid: int, project: str, eps_at: Mapping) -> dict:
+    """One p6_portfolio row of project pid, inside the caller's snapshot: the figures of p6_project_summary
+    (_summary, its project baseline), the float statistics of p6_trend (_trend_float) and the projects linked to
+    it. _rank (EPS tree order) is for the sort and removed by the caller; dcma stays None (page rows only)."""
+    sm = _summary(con, pid, project, None)
+    tf = _trend_float(con, pid, 0.0)["total_float"]
+    wc = _cols(con, "PROJWBS")
+    node = con.execute("SELECT parent_wbs_id, " + ("status_code" if "status_code" in wc else "NULL")
+                       + " FROM PROJWBS WHERE proj_id = ? AND proj_node_flag = 'Y'" + _alive(con, "PROJWBS")
+                       + " ORDER BY wbs_id", (pid,)).fetchone()
+    rank, eps = eps_at.get(node[0], (len(eps_at), None)) if node else (len(eps_at), None)
+    ends = ("FROM TASKPRED r JOIN TASK s ON s.task_id = r.task_id JOIN TASK p ON p.task_id = r.pred_task_id "
+            "JOIN PROJECT o ON o.proj_id = {other}.proj_id WHERE {mine}.proj_id = ? AND {other}.proj_id <> ?"
+            + _alive(con, "TASKPRED", "r") + _alive(con, "TASK", "s") + _alive(con, "TASK", "p"))
+    linked = sorted({r[0] for q in (ends.format(mine="s", other="p"), ends.format(mine="p", other="s"))
+                     for r in con.execute("SELECT DISTINCT o.proj_short_name " + q, (pid, pid))})
+    bl, d, pc, cr, cost = sm["baseline"], sm["dates"], sm["percent_complete"], sm["critical"], sm["cost"]
+    return {"project": project, "name": sm["project"]["name"], "eps_id": eps and eps["eps_id"],
+            "eps_path": eps and eps["path"], "status": node[1] if node else None, "data_date": d["data_date"],
+            "last_schedule_date": d["last_schedule_run"], "start": d["activity_start"], "finish": d["scheduled_finish"],
+            "must_finish": d["must_finish_by"], "finish_vs_must_finish_wd": d["finish_vs_must_finish_by_wd"],
+            "baseline": bl["used"], "baseline_finish": bl["finish"], "finish_variance_wd": bl["finish_variance_wd"],
+            "finish_variance_cd": bl["finish_variance_cd"], "min_float_d": tf["min_d"],
+            "negative_float": cr["negative_float"], "critical": cr["critical"], "open_activities": sm["activities"]["open"],
+            "pct_complete": pc["primary_pct"], "pct_basis": pc["primary"], "spi": bl["spi_units"], "spi_cost": cost["spi"],
+            "cpi": cost["cpi"], "stale": sm["schedule_state"]["stale"],
+            "links_in": sm["relationships"]["from_other_projects"], "links_out": sm["relationships"]["to_other_projects"],
+            "linked_projects": linked, "dcma": None, "_rank": rank}
+
+
+def _portfolio_totals(rows: Sequence[Mapping]) -> dict:
+    """Counts over every row of a portfolio (any page): late against the baseline or the must finish date,
+    negative float, SPI or CPI below 1, stale, without a baseline; the worst finish variance and float."""
+    def n(f) -> int:
+        return sum(1 for r in rows if f(r))
+
+    def worst(key: str, sign: int) -> Optional[dict]:  # sign -1: the highest value, 1: the lowest (then Project ID)
+        have = sorted((r for r in rows if r[key] is not None), key=lambda r: (sign * r[key], r["project"]))
+        return {"project": have[0]["project"], key: have[0][key]} if have else None
+    return {"projects": len(rows),
+            "late_vs_baseline": n(lambda r: (r["finish_variance_wd"] or 0) > 0),
+            "no_baseline": n(lambda r: r["baseline"] is None),
+            "late_vs_must_finish": n(lambda r: (r["finish_vs_must_finish_wd"] or 0) > 0),
+            "negative_float": n(lambda r: (r["min_float_d"] or 0) < 0),
+            "behind_spi": n(lambda r: r["spi"] is not None and r["spi"] < 1),
+            "behind_spi_cost": n(lambda r: r["spi_cost"] is not None and r["spi_cost"] < 1),
+            "cpi_below_1": n(lambda r: r["cpi"] is not None and r["cpi"] < 1),
+            "stale": n(lambda r: r["stale"]),
+            "links_in": sum(r["links_in"] or 0 for r in rows), "links_out": sum(r["links_out"] or 0 for r in rows),
+            "worst_finish_variance": worst("finish_variance_wd", -1), "lowest_float": worst("min_float_d", 1)}
 
 
 def _float_edges(edges_days: Optional[Sequence[float]]) -> tuple[list[float], list[str]]:

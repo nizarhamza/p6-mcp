@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-76 tools: 43 read-only (11 of them in the Basic profile), 5 that write a file, 26 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
+78 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 26 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -220,6 +220,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_list_projects` | Projects with data date, start, finish, status, baseline and EPS; filter by EPS | Read | yes |
 | `p6_list_eps` | EPS tree with depth, path and project counts | Read |  |
 | `p6_project_summary` | One-call overview: dates, activity counts, critical counts, % complete by units, physical and duration, baseline variance and SPI | Read | yes |
+| `p6_portfolio` | Portfolio view of an EPS or a list of projects: one row per project with finish variance, float, critical count, % complete, SPI, CPI, stale flag, cross-project links and optional DCMA score, with totals | Read |  |
 | `p6_list_wbs` | WBS tree in P6 order with roll-ups: activities, dates, float, units % and baseline planned % | Read | yes |
 | `p6_list_calendars` | Calendars with work week, hours per day and holiday exceptions | Read |  |
 | `p6_calendar_check` | Checks the calendars a project uses: holidays one calendar works and another does not, years without holidays, stale hours per day or week, unreadable or missing calendars | Read |  |
@@ -231,7 +232,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | Tool | What it does | Access | Basic |
 |---|---|---|---|
 | `p6_query_activities` | Search activities by name, Activity ID, WBS, status, total float, dates, activity code or UDF, with chosen columns | Read | yes |
-| `p6_get_activity` | Everything about one activity: dates, durations, float, constraints, logic, resources, codes, UDFs, notebooks | Read | yes |
+| `p6_get_activity` | Everything about one activity: dates, durations, float, constraints, logic, resources, codes, UDFs, notebooks, steps and expenses | Read | yes |
 | `p6_get_relationships` | Predecessors and successors of an activity, lags in hours and days | Read | yes |
 | `p6_lookahead` | What starts, finishes or is in progress in the next weeks, critical work flagged | Read | yes |
 | `p6_milestones` | Milestones against the baseline: variance in working and calendar days, float, critical | Read |  |
@@ -265,6 +266,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_group_summary` | Activities, units and dates grouped by status, type, WBS level or activity code | Read |  |
 | `p6_resource_summary` | Units and costs per resource, and activities per status | Read |  |
 | `p6_resource_loading` | Units per resource and month or week against max units: over-allocated periods and peaks | Read |  |
+| `p6_list_expenses` | Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with totals by expense category | Read |  |
 | `p6_export_dashboard` | Excel project controls dashboard: one A3 page with charts, plus detail sheets | Writes a file |  |
 | `p6_export_lookahead` | Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked | Writes a file |  |
 
@@ -684,7 +686,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-76 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+78 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**
