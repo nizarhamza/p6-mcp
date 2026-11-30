@@ -14,11 +14,12 @@ from p6mcp.core.constants import _cstr_label, HARD_CSTR_SET, LOOKAHEAD_DAYS, STA
 from p6mcp.registry import (
     ActFields, ActivityId, BaselineDates, DateStr, DateTimeStr, DetailArg, FloatEdges, GroupBy, Level, Limit, Measure,
     MsCodes, MsOrder, NonNegDays, Offset, Period, PORTFOLIO_FIELDS, PortfolioFields, PortfolioProjects, PortfolioSort,
-    ProjectId, ProjectIds, SampleSize, _tool, TrendMs, TrendProjects, WindowDays, WindowWeeks,
+    ProjectId, ProjectIds, RowFields, SampleSize, _tool, TrendMs, TrendProjects, WindowDays, WindowWeeks,
 )
 from p6mcp.core.db import (
     _act_from, _act_row, _alive, _all_rows, _baseline_pid, _brief, _brief_on, _check_page, _cols, _connect, _days,
-    _db_dt, _dict, _env, _fmt_dt, _num, _page, _parse_dt, _prefer, _project_id, _slice, _task,
+    _db_dt, _dict, _env, _fmt_dt, _num, _page, _parse_dt, _prefer, _project_id, _row_fields, _sample_args, _shape,
+    _slice, _task,
 )
 from p6mcp.core.calendar import _calendars
 from p6mcp.core.editlog import _schedule_state
@@ -315,10 +316,17 @@ def p6_progress_curve(project: ProjectId, period: Period = "month", baseline: Op
             "schedule_state": _schedule_state(con, pid), "note": note}
 
 
+MILESTONE_ROW = ("task_code", "task_name", "task_type", "status_code", "wbs_name", "date", "date_kind", "baseline_date",
+                 "variance_cd", "variance_wd", "vs_baseline", "total_float_d", "critical", "cstr_type", "cstr_label",
+                 "cstr_date", "hard_constraint", "predecessor_count", "vs_constraint_wd", "float_origin_type",
+                 "float_origin_explanation")  # keys of a milestone row (fields=)
+
+
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, baseline_dates: BaselineDates = "current",
                   open_only: bool = False, order: MsOrder = "date", codes: Optional[MsCodes] = None,
-                  offset: Offset = 0, limit: Limit = 50, detail: DetailArg = "full") -> dict:
+                  offset: Offset = 0, limit: Limit = 50, detail: DetailArg = "full",
+                  fields: Optional[RowFields] = None) -> dict:
     """Milestones of a project (TT_Mile start milestones, TT_FinMile finish milestones), one page by date
     then Activity ID (order='variance': the largest variance in working days first, calendar days when the
     calendar is unreadable, milestones without a baseline date last, then date): {total, offset, returned, next_offset, rows, counts, baseline, must_finish,
@@ -339,8 +347,9 @@ def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, base
     mandatory), predecessor_count (links into it), vs_constraint_wd (its date minus its constraint date in
     working days of its calendar, positive = later; None without a constraint date), float_origin_type and
     float_origin_explanation (where its total float comes from, as p6_float_origin; None when completed).
-    detail='brief' leaves the null values out of the rows."""
+    detail='brief' leaves the null values out of the rows; fields= keeps task_code and the keys named."""
     brief = _brief_on(detail)
+    flds = _row_fields(fields, MILESTONE_ROW)
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {choices}", choices=list(get_args(BaselineDates))))
     if order not in get_args(MsOrder):
@@ -418,8 +427,7 @@ def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, base
               "no_baseline": sum(r["vs_baseline"] is None for r in rows),
               "open_late": sum(r["vs_baseline"] == "late" and r["status_code"] != "TK_Complete" for r in rows)}
     res = _slice(rows, offset, limit)
-    if brief:
-        res["rows"] = [_brief(r) for r in res["rows"]]
+    res["rows"] = _shape(res["rows"], flds, brief)
     found = {m["task_code"] for m in ms}
     if wanted is not None:  # an open_only call leaves a completed ID out of not_found too
         found |= {c for c in wanted if c in net.code}
@@ -630,21 +638,20 @@ def p6_portfolio(eps: Optional[str] = None, projects: Optional[PortfolioProjects
 def p6_float_analysis(project: ProjectId, edges_days: Optional[FloatEdges] = None, include_milestones: bool = True,
                       wbs_name_contains: Optional[str] = None, code_type: Optional[str] = None,
                       code_value: Optional[str] = None, include_child_codes: bool = True,
-                      sample_size: SampleSize = 5) -> dict:
+                      sample_size: Optional[SampleSize] = None, offset: Offset = 0,
+                      limit: Optional[Limit] = None) -> dict:
     """Total and free float distribution of the open activities (not completed, LOE and WBS summary
     left out) of the last F9, in days of each activity's calendar. Buckets from edges_days (default
     -20, -10, -5, 0, 5, 10, 20, 44; 0 is always added): below the first edge, [a, b) below zero,
     exactly 0, (a, b] above zero, above the last edge, so every value falls in exactly one bucket
     (compared in hours, never rounded). Each bucket: total_float and free_float counts, their % of
-    the activities, and samples (the sample_size lowest floats). no_value counts activities without
+    the activities, and samples (the limit lowest floats, default 5, from offset). no_value counts activities without
     a float; all_ranges_covered checks that bucket counts plus no_value equal the activities. stats:
     min, max, mean and median in days, total floats that are not whole days, negative, zero,
     critical (project definition). include_milestones=False leaves milestones out;
     wbs_name_contains and code_type / code_value / include_child_codes filter as in
     p6_query_activities (code_filter in the result, as there)."""
-    if not 0 <= int(sample_size) <= 50:
-        raise ValueError(_t("sample_size must be 0 to 50"))
-    k = int(sample_size)
+    o, k = _sample_args(sample_size, offset, limit, 5)
     edges, notes = _float_edges(edges_days)
     con = _connect()
     pid = _project_id(con, project)
@@ -681,7 +688,7 @@ def p6_float_analysis(project: ProjectId, edges_days: Optional[FloatEdges] = Non
                 f"{x}_mean_d": r3(statistics.fmean(v)) if v else None, f"{x}_median_d": r3(statistics.median(v)) if v else None}
     buckets = [{"label": lab, "from_d": lo, "to_d": hi, "total_float": count["tf"][lab], "free_float": count["ff"][lab],
                 "tf_pct": r2(100 * count["tf"][lab] / n) if n else None, "ff_pct": r2(100 * count["ff"][lab] / n) if n else None,
-                **{f"{x}_sample": [f"{c} ({v:g} d)" for v, c in sorted(smp[x].get(lab, []))[:k]] for x in ("tf", "ff")}}
+                **{f"{x}_sample": [f"{c} ({v:g} d)" for v, c in sorted(smp[x].get(lab, []))[o:o + k]] for x in ("tf", "ff")}}
                for lab, lo, hi in labels]
     no_value = {"total_float": n - len(days["tf"]), "free_float": n - len(days["ff"])}
     return {"project": project,

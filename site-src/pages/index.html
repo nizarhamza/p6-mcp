@@ -244,7 +244,7 @@
       </div>
       <ol class="seq-body">
         <li class="seq-step s12" data-step><div class="seq-row"><span class="seq-arrow"></span></div><p class="seq-msg"><span><span class="visually-hidden">From you to the AI client: </span>"What drives MS-1100 - Project completion?"</span></p></li>
-        <li class="seq-step s23" data-step><div class="seq-row"><span class="seq-arrow"></span></div><p class="seq-msg"><span><span class="visually-hidden">From the AI client to MCP for P6: </span><code>p6_driving_path(project="DEMO-SS225", target="MS-1100")</code></span></p></li>
+        <li class="seq-step s23" data-step><div class="seq-row"><span class="seq-arrow"></span></div><p class="seq-msg"><span><span class="visually-hidden">From the AI client to MCP for P6: </span><code>p6_driving_path(project="DEMO-SS225", activity="MS-1100")</code></span></p></li>
         <li class="seq-step lane3" data-step><div class="seq-row"><span class="seq-self">[[i:shield]]Policy gate</span></div><p class="seq-msg"><span><span class="visually-hidden">Inside MCP for P6: </span>The tool is in the tool profile and only reads, so it runs. A write would need a dry run and your confirmation.</span></p></li>
         <li class="seq-step s34" data-step><div class="seq-row"><span class="seq-arrow"></span></div><p class="seq-msg"><span><span class="visually-hidden">From MCP for P6 to the P6 database: </span>One read-only snapshot of the last F9: links, dates, calendars, the lag calendar rule</span></p></li>
         <li class="seq-step lane3" data-step><div class="seq-row"><span class="seq-self">[[i:cpu]]Trace</span></div><p class="seq-msg"><span><span class="visually-hidden">Inside MCP for P6: </span>Follows the driving links back to the root cause: each lag on the lag-rule calendar, each gap in working time of the successor's calendar</span></p></li>
@@ -258,7 +258,7 @@
 
 <section class="doc-section" id="tools" aria-labelledby="tools-h">
   <h2 id="tools-h"><a class="anchor" href="#tools" aria-hidden="true" tabindex="-1">[[i:link]]</a>[[n:all]] tools, grouped by job</h2>
-  <p>[[n:read]] read-only tools ([[n:basic]] of them in the Basic profile, for small local models), [[n:file]] that write a file, [[n:write]] write tools that stay off until you allow them, and [[n:settings]] that changes the app's own settings. Pick a tool to see what it does.</p>
+  <p>[[n:read]] read-only tools ([[n:basic]] of them in the Basic profile, for small local models, and [[n:review]] read and report tools in the Review profile), [[n:file]] that write a file, [[n:write]] write tools that stay off until you allow them, and [[n:settings]] that changes the app's own settings. Pick a tool to see what it does.</p>
   [[toolmap]]
 </section>
 
@@ -456,7 +456,7 @@
     <summary>Transcript of the recording</summary>
     <div>
       <p><strong>You:</strong> What drives MS-1100 - Project completion in DEMO-SS225?</p>
-      <p><strong>Tools:</strong> <code>p6_driving_path(project="DEMO-SS225", target="MS-1100")</code> returns 24 activities, root PRC-TR-1040 - Power transformers 225/63 kV - manufacturing at the data date. <code>p6_float_origin(project="DEMO-SS225", task_code="MS-1100")</code>: the float comes from the project must finish by date, 16 Aug 2027.</p>
+      <p><strong>Tools:</strong> <code>p6_driving_path(project="DEMO-SS225", activity="MS-1100")</code> returns 24 activities, root PRC-TR-1040 - Power transformers 225/63 kV - manufacturing at the data date. <code>p6_float_origin(project="DEMO-SS225", task_code="MS-1100")</code>: the float comes from the project must finish by date, 16 Aug 2027.</p>
       <p><strong>Assistant:</strong> MS-1100 - Project completion is forecast for 5 Oct 2027. Its driving path has 24 activities and starts at the data date with PRC-TR-1040 - Power transformers 225/63 kV - manufacturing, still in progress, then the factory test, delivery, installation of TR1 and TR2, tests and energization. Total float is -36 days: the project must finish by 16 Aug 2027.</p>
       <p><strong>You:</strong> What if PRC-TR-1040 - Power transformers 225/63 kV - manufacturing finishes 15 working days earlier?</p>
       <p><strong>Tool:</strong> <code>p6_schedule_whatif(project="DEMO-SS225", edits=[{"op": "duration", "task_code": "PRC-TR-1040", "add_remaining_days": -15}])</code>, in memory: finish 14 Sep 2027, 15 working days earlier.</p>

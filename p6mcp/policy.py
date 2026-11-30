@@ -10,9 +10,11 @@ kind:
 
 The skill shop tools (SHOP_TOOLS) read github.com: they are listed only when shop_enabled is on.
 
-The Basic profile lists only BASIC_TOOLS (all read tools). The tool list is fixed when the server
-starts (clients cache it); the rules are checked again on every call, so turning writes off takes
-effect at once, while turning a tool on needs a restart of the server (reported by p6_diagnose).
+Profiles: Basic lists only BASIC_TOOLS (a small read-only set), Review only REVIEW_TOOLS (the read and report tools
+and the report exports to Excel: no settings, backups, edit log, SQL, XER file, P6 EPPM, shop, database switch or
+write tool), Full every tool (writes when allow_writes is on). The tool list is fixed when the server starts (clients
+cache it); the rules are checked again on every call, so turning writes off takes effect at once, while turning a
+tool on needs a restart of the server (reported by p6_diagnose).
 """
 
 from __future__ import annotations
@@ -68,6 +70,16 @@ BASIC_TOOLS = frozenset({
     "p6_get_activity", "p6_get_relationships", "p6_critical_path", "p6_float_analysis", "p6_lookahead",
     "p6_health_check",
 })
+# Review profile (3.8.0): the read and report tools a reviewer needs, nothing that changes settings, data or the
+# database choice. Every read tool except the ones below (a new read tool is in Review unless left out here), plus
+# the report exports (an Excel workbook at a path the caller names; never p6_export_xer, a full data copy).
+REVIEW_LEFT_OUT = frozenset({"p6_list_backups", "p6_edit_log", "p6_sql_select", "p6_inspect_xer",
+                             "p6_eppm_projects", "p6_eppm_status", "p6_shop_search", "p6_shop_get"})
+REVIEW_FILE_TOOLS = frozenset({"p6_export_dashboard", "p6_export_lookahead"})
+REVIEW_TOOLS = (frozenset(t for t, k in TOOL_KIND.items() if k == READ and t not in REVIEW_LEFT_OUT)
+                | REVIEW_FILE_TOOLS)
+PROFILES = ("basic", "review", "full")  # config.TOOL_PROFILES
+PROFILE_TOOLS = {"basic": BASIC_TOOLS, "review": REVIEW_TOOLS}  # full: every tool
 # Tools that do not need a database (the rest refuse with the "No database configured" message)
 NO_DB_TOOLS = frozenset({"p6_diagnose", "p6_inspect_xer", "p6_shop_search", "p6_shop_get", "p6_shop_install",
                          "p6_eppm_projects", "p6_eppm_pull", "p6_eppm_status", "p6_pmdb_refresh",
@@ -78,6 +90,7 @@ SHOP_OFF = (_t("The skill shop is turned off. Turn on 'Allow the skill shop' in 
                "and safety), then restart your MCP client."))
 
 assert BASIC_TOOLS <= {t for t, k in TOOL_KIND.items() if k == READ}
+assert REVIEW_FILE_TOOLS <= {t for t, k in TOOL_KIND.items() if k == FILE}
 assert set(TOOL_KIND.values()) <= set(KINDS)
 
 
@@ -98,7 +111,7 @@ def listed(tool: str, profile: str, allow_writes: bool, shop: bool = True) -> bo
     if tool in SHOP_TOOLS and not shop:
         return False
     if profile != "full":
-        return tool in BASIC_TOOLS
+        return tool in PROFILE_TOOLS.get(profile, BASIC_TOOLS)
     if k in (WRITE, DESTRUCTIVE):
         return allow_writes
     return True
@@ -123,7 +136,10 @@ def refusal(tool: str, profile: str, allow_writes: bool, shop: bool = True) -> O
     k = kind(tool)
     if tool in SHOP_TOOLS and not shop:
         return SHOP_OFF
-    if profile != "full" and tool not in BASIC_TOOLS:
+    if profile == "review" and tool not in REVIEW_TOOLS:
+        return (_t("{tool} is not available in the Review tool profile. Switch the tool profile to Full in MCP for "
+                   "Primavera P6 Settings, then restart your MCP client.", tool=tool))
+    if profile != "full" and tool not in PROFILE_TOOLS.get(profile, BASIC_TOOLS):
         return (_t("{tool} is not available in the Basic tool profile. Switch the tool profile to Full in MCP for "
                    "Primavera P6 Settings, then restart your MCP client.", tool=tool))
     if k in (WRITE, DESTRUCTIVE):

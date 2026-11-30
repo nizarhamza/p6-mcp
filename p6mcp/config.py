@@ -28,7 +28,7 @@ from p6mcp.messages import _join, _t
 
 CONFIG_VERSION = 4
 APP_DIR_NAME = "P6MCP"
-TOOL_PROFILES = ("basic", "full")
+TOOL_PROFILES = ("basic", "review", "full")  # review: 3.8.0 (an older version refuses the value, as config_error)
 TRANSPORTS = ("stdio", "http")
 REMOTE_MODES = ("relay", "domain")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -60,7 +60,7 @@ DEFAULTS: dict[str, Any] = {
                                   #   projects [Project IDs], eps [EPS IDs], baselines (current/all/none),
                                   #   confirmed, tested_at, ...}]; the database password in the Credential Manager
     "pmdb_active": None,          # name of the active entry of pmdb_profiles (data_source pmdb)
-    "tool_profile": "basic",      # basic: read-only curated set; full: every tool
+    "tool_profile": "basic",      # basic: read-only curated set; review: read and report tools; full: every tool
     "allow_writes": False,
     "backup_before_write": True,
     "backup_scope": "every_write",

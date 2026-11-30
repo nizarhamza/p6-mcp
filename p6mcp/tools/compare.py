@@ -7,11 +7,14 @@ from collections import Counter
 from typing import Optional, get_args
 
 from p6mcp.core.constants import REL_TYPES_REV
+from p6mcp import deprecations as _dep
 from p6mcp.registry import (
-    BaselineDates, CompareSection, Explain, IntegrityFlag, Limit, NonNegDays, Offset, ProjectId, SampleSize, _tool,
+    BaselineDates, CompareSection, DetailArg, Explain, IntegrityFlag, Limit, NonNegDays, Offset, ProjectId, RowFields,
+    SampleSize, _tool,
 )
 from p6mcp.core.db import (
-    _alive, _baseline_pid, _check_page, _cols, _connect, _days, _db_dt, _num, _page, _project_id, _slice,
+    _alive, _baseline_pid, _brief_on, _check_page, _cols, _connect, _days, _db_dt, _num, _page, _project_id,
+    _row_fields, _sample_args, _shape, _slice,
 )
 from p6mcp.core.props import _lag_hpd, _lag_rule
 from p6mcp.core.calendar import _calendars
@@ -23,15 +26,34 @@ from p6mcp.core.analysis import (
 )
 from p6mcp.messages import _t
 
+# Keys the rows can have (fields= is checked against them; tests compare them with the rows)
+COMPARE_ACT_ROW = ("change", "task_code", "task_name", "other_task_name", "name", "status", "other_status", "start",
+                   "other_start", "start_variance_cd", "start_variance_wd", "finish", "other_finish", "variance_cd",
+                   "variance_wd", "duration_delta_wd", "slip_cause", "orig_dur_d", "other_orig_dur_d", "total_float_d",
+                   "other_total_float_d", "total_float_before_d", "total_float_after_d", "tf_delta_d",
+                   "critical_before", "critical_after")
+COMPARE_REL_ROW = ("change", "pred_code", "pred_name", "succ_code", "succ_name", "type", "pred_project", "lag_d",
+                   "other_lag_d", "lag_h", "other_lag_h")
+INTEGRITY_ROW = ("task_code", "task_name", "pred_code", "pred_name", "pred_project", "succ_code", "succ_name", "kind",
+                 "item", "item_name", "option", "field", "change", "side", "linked_to", "linked_to_name", "type",
+                 "lag_d", "before", "after", "delta_cd", "delta_wd", "advanced", "total_float_before_d",
+                 "total_float_after_d", "cause", "source", "constraint_before", "constraint_after",
+                 "original_before_d", "original_after_d", "remaining_before_d", "remaining_after_d", "critical_before",
+                 "successor_total_float_before_d", "successor_critical_before", "lag_before_d", "lag_after_d",
+                 "detail", "status_before", "actual_start_before")
+INTEGRITY_IDS = ("task_code", "pred_code", "succ_code", "kind", "item", "option", "field", "change")
+
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, section: CompareSection = "activities",
-                        dates: BaselineDates = "current", min_variance_days: NonNegDays = 0,
-                        offset: Offset = 0, limit: Limit = 50, explain: Explain = False) -> dict:
+                        dates: Optional[BaselineDates] = None, min_variance_days: NonNegDays = 0,
+                        offset: Offset = 0, limit: Limit = 50, explain: Explain = False,
+                        baseline_dates: Optional[BaselineDates] = None, fields: Optional[RowFields] = None,
+                        detail: DetailArg = "full") -> dict:
     """Compare a project with another project or baseline (other=; default: the project baseline),
     activities matched by Activity ID, links by (predecessor, successor, type, predecessor project).
     summary (whole projects): activities matched, added (only in project), removed (only in other),
-    finishing later or earlier (finish = actual, else early; dates='planned' takes the other's
+    finishing later or earlier (finish = actual, else early; baseline_dates='planned' takes the other's
     planned finish), average and maximum variance in calendar days, status, original duration and
     name changes; relationships added, removed and with a changed lag; project data date and finish
     dates; slip_causes counts the matched activities per slip_cause (slip_cause_unknown: no readable
@@ -49,11 +71,16 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
     (LOE and WBS summary left out), float_eroded (total float lower than in other by more than 3 minutes),
     became_critical and no_longer_critical (critical = open and critical under each project's own
     definition, as p6_critical_path); explain=True adds float_definition, the same in words with both
-    definitions, and the schedule_state note."""
+    definitions, and the schedule_state note. fields= keeps the change and ID keys (task_code, or pred_code,
+    succ_code, type) and the keys named; detail='brief' drops null values."""
     if section not in get_args(CompareSection):
         raise ValueError(_t("section must be one of {values}", values=list(get_args(CompareSection))))
+    dates = _dep.pick("baseline_dates", baseline_dates, "dates", dates, "current")
     if dates not in get_args(BaselineDates):
         raise ValueError(_t("dates must be one of {values}", values=list(get_args(BaselineDates))))
+    acts_section = section == "activities"
+    flds = _row_fields(fields, COMPARE_ACT_ROW if acts_section else COMPARE_REL_ROW)
+    brief = _brief_on(detail)
     minv = _num(min_variance_days)
     if minv is None or minv < 0:
         raise ValueError(_t("min_variance_days must be 0 or more"))
@@ -152,6 +179,8 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
         res = _page(con, q, args, offset, limit, row_fn)
     finally:
         con.rollback()
+    res["rows"] = _shape(res["rows"], flds, brief, ("change", "task_code") if acts_section else
+                         ("change", "pred_code", "succ_code", "type"))
     r2 = lambda v: None if v is None else round(v, 2)  # noqa: E731
     pa, pb = prj[pid], prj[oid]
     res = {"project": project, "other": pb[0], "other_source": "other=" if other else _t("project baseline"),
@@ -182,33 +211,38 @@ def p6_compare_projects(project: ProjectId, other: Optional[ProjectId] = None, s
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_update_integrity(project: ProjectId, other: ProjectId, flag: Optional[IntegrityFlag] = None,
-                        near_critical_days: NonNegDays = 10, sample_size: SampleSize = 10,
-                        offset: Offset = 0, limit: Limit = 100, explain: Explain = False) -> dict:
+                        near_critical_days: NonNegDays = 10, sample_size: Optional[SampleSize] = None,
+                        offset: Offset = 0, limit: Optional[Limit] = None, explain: Explain = False,
+                        fields: Optional[RowFields] = None, detail: DetailArg = "full") -> dict:
     """Integrity review of a schedule update against the previous update (other = its Project ID): the changes
     reviewers question. The flags are questions to raise with whoever submitted the update, not proof of
     manipulation (caveat says so). Activities are matched by Activity ID and links by (predecessor,
     successor, type, predecessor project), as p6_compare_projects; before = other, after = project; open = not
     completed, LOE and WBS summary left out; critical = each project's own definition. flags (each {count,
-    sample: first sample_size rows with before / after values}; explain=True adds definition, the flag in
+    sample: limit rows (default 10) from offset, with before / after values}; explain=True adds definition, the flag in
     words, here and in result, and the schedule_state note): open_end_to_finish,
     negative_float_cleared_by_constraint, must_finish_moved, actuals_changed, duration_cut (with critical:
     those critical before), links_removed_on_critical (successor critical or within near_critical_days of total
     float before), rel_type_or_lag_changed, schedule_options_changed, calendars_changed,
     deleted_in_progress_or_critical, data_date (raised when it did not advance). summary: count per flag;
     raised: the flags with a count; data_date {before, after, delta_cd, advanced}; must_finish {before,
-    after, delta_cd, delta_wd (working days of the project calendar)}. flag= returns that flag's rows as a page {total, offset, returned, next_offset, rows} with result
-    {count}. DCMA counts before and after: p6_health_check on both projects, then
-    p6_health_check_compare(project, before=<snapshot id of other>, after=<snapshot id of project>). Values of
-    each project's last F9; read only."""
+    after, delta_cd, delta_wd (working days of the project calendar)}. flag= returns that flag's rows as a page
+    {total, offset, returned, next_offset, rows} (limit default 100) with result {count}. fields= keeps the ID
+    keys (task_code, pred_code, succ_code, kind, item, option, field, change) and the keys named; detail='brief'
+    drops null values. DCMA counts before and after: p6_health_check on other, then p6_health_check(project,
+    compare_with=<snapshot id of other>). Values of each project's last F9; read only."""
     if flag is not None and flag not in INTEGRITY_FLAGS:
         raise ValueError(_t("flag must be one of {INTEGRITY_FLAGS}", INTEGRITY_FLAGS=list(INTEGRITY_FLAGS)))
     near = _num(near_critical_days)
     if near is None or near < 0:
         raise ValueError(_t("near_critical_days must be 0 or more"))
-    size = int(sample_size)
-    if not 0 <= size <= 50:
-        raise ValueError(_t("sample_size must be 0 to 50"))
-    offset, limit = _check_page(offset, limit)
+    if flag:
+        if sample_size is not None:
+            _dep.pick("limit", None, "sample_size", sample_size)  # the notice; a flag page ignores sample_size
+        offset, limit = _check_page(offset, 100 if limit is None else limit)
+    else:
+        offset, size = _sample_args(sample_size, offset, limit, 10)
+    flds, brief = _row_fields(fields, INTEGRITY_ROW), _brief_on(detail)
     con = _connect()
     pid, oid = _project_id(con, project), _project_id(con, other)
     if pid == oid:
@@ -222,9 +256,12 @@ def p6_update_integrity(project: ProjectId, other: ProjectId, flag: Optional[Int
     head = {"project": project, "other": other}
     words = (lambda k: {"definition": INTEGRITY_DEFS[k]}) if explain else (lambda k: {})  # noqa: E731
     if flag:
+        page = _slice(rows[flag], offset, limit)
+        page["rows"] = _shape(page["rows"], flds, brief, INTEGRITY_IDS)
         return {**head, "flag": flag, "result": {"count": len(rows[flag]), **words(flag)},
-                **_slice(rows[flag], offset, limit), "caveat": INTEGRITY_CAVEAT, "schedule_state": state}
-    flags = {k: {"count": len(v), **words(k), "sample": v[:size]} for k, v in rows.items()}
+                **page, "caveat": INTEGRITY_CAVEAT, "schedule_state": state}
+    flags = {k: {"count": len(v), **words(k), "sample": _shape(v[offset:offset + size], flds, brief, INTEGRITY_IDS)}
+             for k, v in rows.items()}
     flags["duration_cut"]["critical"] = sum(r["critical_before"] for r in rows["duration_cut"])
     summary = {k: f["count"] for k, f in flags.items()}
     raised = [k for k, n in summary.items() if n]

@@ -102,6 +102,7 @@
   "srv.status.stdio": "Lancé par chaque client MCP quand il en a besoin",
   "tools.profile": "Profil d'outils",
   "tools.basic": "Basique : {n} outils en lecture seule, adaptés aux petits modèles locaux",
+  "tools.review": "Revue : {n} outils de lecture et de rapport (analyse, comparaison, rapports et exports Excel), sans paramètres, SQL, fichiers XER ni écritures",
   "tools.full": "Complet : les {n} outils, y compris les requêtes SQL, les fichiers XER et (si autorisées) les écritures",
   "tools.writes": "Opérations d'écriture",
   "tools.allow": "Autoriser les opérations d'écriture",

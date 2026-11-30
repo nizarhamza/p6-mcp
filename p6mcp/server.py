@@ -9,7 +9,7 @@ analysis, reporting, XER, workbooks) and p6mcp.tools (the tools by family, impor
 order of the tool list). Every name of those modules stays importable from here.
 
 Safety model:
-  * Every write tool is a DRY RUN unless called with confirm=True.
+  * Every write tool is a DRY RUN unless called with dry_run=false and the confirmation_token of its dry run.
   * A confirmed write refuses to run while P6 (PM.exe) is open.
   * A timestamped backup of the .db file is taken before the first write of each session.
   * New IDs come from the NEXTKEY table (never MAX(id)+1 alone).

@@ -552,7 +552,7 @@ def p6_eppm_discard(changes: list[str], confirm: bool = False) -> dict:
     (pending.changes[].id, also given with each conflict of a p6_eppm_push dry run), or ["all"]. Each object
     gets back the values it had at the pull and stops counting as pending; the other changes stay pending.
     The server is not touched. Use it after a push conflict on one change, instead of a new pull that drops
-    every change. Dry run unless confirm=True."""
+    every change."""
     _eppm_profile()
     if not _state.EPPM_MANIFEST:
         raise ValueError(_t("Nothing pulled yet: there is nothing to discard."))

@@ -77,9 +77,9 @@ def manifest(version: str) -> dict:
             "database": {"type": "file", "title": "P6 Professional database (.db)",
                          "description": "The SQLite database of P6 Professional standalone. Nothing is read until "
                                         "you choose one.", "required": False},
-            "tool_profile": {"type": "string", "title": "Tool profile (basic or full)",
-                             "description": "basic: a small read-only set; full: every tool.", "default": "basic",
-                             "required": False},
+            "tool_profile": {"type": "string", "title": "Tool profile (basic, review or full)",
+                             "description": "basic: a small read-only set; review: the read and report tools; full: "
+                                            "every tool.", "default": "basic", "required": False},
             "allow_writes": {"type": "boolean", "title": "Allow write operations",
                              "description": "Off by default. Writes need the full profile, a preview and your "
                                             "confirmation; a backup is taken first.", "default": False,

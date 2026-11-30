@@ -55,7 +55,7 @@
 }
 </script>
 <!--/head-->
-<header class="doc-head"><nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/guides/">Guides</a></li><li aria-current="page">DCMA 14-point check</li></ol></nav><h1 class="page-title" id="page-title">DCMA 14-point check with AI in Primavera P6</h1><p class="lede">Run the DCMA 14-point assessment on a P6 project from Claude, Cursor, VS Code or any MCP client, with the thresholds your project already has in P6, then drill into the activities behind each failed check.</p><p class="doc-meta">Tools: <code>p6_health_check</code>, <code>p6_health_check_compare</code>, <code>p6_cpm_validate</code> &middot; Profile: Basic is enough for the check, Full for the comparison</p><p class="doc-note">[[i:info]]<span>Every result on this page comes from DEMO-SS225, a public demo project with synthetic data.</span></p></header>
+<header class="doc-head"><nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/guides/">Guides</a></li><li aria-current="page">DCMA 14-point check</li></ol></nav><h1 class="page-title" id="page-title">DCMA 14-point check with AI in Primavera P6</h1><p class="lede">Run the DCMA 14-point assessment on a P6 project from Claude, Cursor, VS Code or any MCP client, with the thresholds your project already has in P6, then drill into the activities behind each failed check.</p><p class="doc-meta">Tools: <code>p6_health_check</code>, <code>p6_cpm_validate</code> &middot; Profile: Basic is enough, comparison included</p><p class="doc-note">[[i:info]]<span>Every result on this page comes from DEMO-SS225, a public demo project with synthetic data.</span></p></header>
 <article class="prose">
       <h2 id="checks"><a class="anchor" href="#checks" aria-hidden="true" tabindex="-1">[[i:link]]</a>The 14 checks</h2>
       <p>The DCMA 14-point assessment screens a schedule for the defects that make its dates unreliable: missing logic, leads and lags, constraints, float and duration outliers, dates that make no sense, progress against the baseline. The server computes every check on the open activities of the last P6 schedule run (F9), with level of effort and WBS summary activities left out, as the DCMA guidance intends.</p>
@@ -131,7 +131,7 @@
       <h2 id="trend"><a class="anchor" href="#trend" aria-hidden="true" tabindex="-1">[[i:link]]</a>Follow the trend</h2>
       <p>Every full run saves a snapshot next to the server's logs. After the next update, ask:</p>
       <pre class="prompt" data-copy="prompt">Compare today's DCMA check of DEMO-SS225 with the previous one. Which checks got worse, and which activities are new in them?</pre>
-      <p><code>p6_health_check_compare</code> compares the totals, every check value and the activities or links that entered or left each check. When the CPM engine version changed between two runs, it says so.</p>
+      <p><code>p6_health_check</code> with <code>compare_with</code> (a snapshot id, or <code>"previous"</code>) compares the totals, every check value and the activities or links that entered or left each check. When the CPM engine version changed between two runs, it says so.</p>
 
       <h2 id="limits"><a class="anchor" href="#limits" aria-hidden="true" tabindex="-1">[[i:link]]</a>What the check does not tell you</h2>
       <ul>

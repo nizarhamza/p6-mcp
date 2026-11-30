@@ -36,41 +36,29 @@ def p6_import_xer(
     create_eps: Optional[NewEps] = None,
     confirm: bool = False,
 ) -> dict:
-    """Import a P6 XER file. Dry run (full import then rollback, returns the counts) unless confirm=True.
+    """Import a P6 XER file; the dry run imports it all, rolls back and returns the counts.
 
-    mode:
-      new       Create a new project (also for a standalone baseline copy). eps = EPS id
-                (p6_list_eps); new_short_name renames it (required if the project ID already exists).
-      update    Update an existing project: `project` (default: the XER project ID). WBS matched by
-                path, activities by Activity ID, relationships by pred/succ/type, assignments by
-                activity + resource, codes and UDFs by type. Matches are updated, new items inserted.
-                missing_from_xer reports the project's activities, relationships and assignments
-                that are not in the XER. Nothing is deleted unless remove_missing lists 'TASKPRED'
-                and/or 'TASKRSRC'; activities are never deleted. An XER whose data date is older
-                than the project's is refused unless allow_older_data_date=True.
-      baseline  Create a baseline attached to existing `project` (stored like P6 baselines,
-                hidden from the EPS). new_short_name names it (default: the XER project ID).
-                baseline_type = a BASETYPE name; set_as_project_baseline makes it the project baseline.
+    mode new: a new project (also a standalone baseline copy) in eps (EPS id, p6_list_eps) or in create_eps
+    {eps_id, eps_name, parent_eps}, created in the same transaction when missing (a database with no EPS node needs
+    it); new_short_name renames it (required when the Project ID exists).
+    mode update: updates project (default the XER Project ID): WBS matched by path, activities by Activity ID,
+    relationships by predecessor, successor and type, assignments by activity and resource, codes and UDFs by type;
+    matches updated, new items inserted. missing_from_xer lists the project's activities, relationships and
+    assignments the XER lacks; nothing is deleted unless remove_missing lists TASKPRED and/or TASKRSRC (activities
+    never). An older XER data date is refused unless allow_older_data_date=True.
+    mode baseline: a baseline of project (stored like P6 baselines, hidden from the EPS) named new_short_name
+    (default the XER Project ID); baseline_type a BASETYPE name; set_as_project_baseline makes it the project
+    baseline.
 
-    import_schedule_options: write the XER SCHEDOPTIONS into the project's schedule options
-    (PROJPROP scheduling, as p6_set_schedule_options from_xer; the key activity is mapped to the
-    imported activity, -99 with a warning when the XER has no such activity). Default True for new
-    and update, False for baseline; when off, the options that differ are listed in warnings.
-    create_eps {eps_id, eps_name, parent_eps?} (mode new): the EPS node to put the project in,
-    created in the same transaction when it does not exist (reused when it does). Without it, a
-    database with no EPS node makes the dry run set would_refuse and confirm=True refuse.
-
-    The file is checked first (preflight, as p6_inspect_xer): with pre-flight errors, or an older
-    data date not allowed, confirm=True is refused before anything is locked or backed up, and the
-    dry run sets would_refuse and refuse_reasons (it imports nothing when the XER has no project WBS
-    node). The target of update and baseline must be a project, not an EPS node. data_date shows
-    database -> XER.
-    Global data (currencies, OBS, UDF types, calendars, resources, code types and codes, notebook
-    topics, expense categories, roles and risk types) is matched by name and reused; missing items
-    are created. Resource and role rates are only imported for new resources and roles. Notebooks,
-    steps, expenses and risks are imported with the activities (update mode: matched by activity and
-    topic, step name, expense name or Risk ID; the ones missing from the XER are kept).
-    xer_project selects the project when the XER contains several. Press F9 in P6 afterwards."""
+    import_schedule_options: write the XER SCHEDOPTIONS into the project's schedule options (key activity mapped by
+    Activity ID; default True for new and update, False for baseline, when the differences go to warnings). The
+    file is checked first (preflight, as p6_inspect_xer): pre-flight errors or an older data date set would_refuse
+    and refuse_reasons, and the apply is refused before anything is locked or backed up. data_date shows database
+    -> XER; the target of update and baseline must be a project, not an EPS node. Global data (currencies, OBS, UDF
+    types, calendars, resources, code types and codes, notebook topics, expense categories, roles, risk types) is
+    matched by name and reused, missing items created; rates only for new resources and roles. Notebooks, steps,
+    expenses and risks come with the activities (update: matched, the ones missing from the XER kept).
+    xer_project picks the project of a multi-project XER. Press F9 in P6 afterwards."""
     if mode not in get_args(ImportMode):
         raise ValueError(_t("mode must be new, update or baseline"))
     remove = _removable(remove_missing, mode)
@@ -120,7 +108,7 @@ def p6_import_xer(
                                                  file=os.path.basename(path))],
                 "counts": {}, "warnings": [], "data_date": data_date,
                 "preflight": pf, "would_refuse": True, "refuse_reasons": reasons,
-                "next": _t("confirm=True would be refused: {reasons}", reasons=_join(" ", reasons))}
+                "next": _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))}
 
     with _write_session(confirm) as (con, backup):
         imp = _XerImport(con, x, mode)
@@ -148,9 +136,9 @@ def p6_import_xer(
                               eps_name=new_eps["eps_name"], parent=par) if par else
                            _t("Create EPS {eps_id} '{eps_name}' (top level)", eps_id=new_eps["eps_id"],
                               eps_name=new_eps["eps_name"]))
-            elif not _eps_nodes(con):  # dry run only: confirm=True was refused above
+            elif not _eps_nodes(con):  # dry run only: the apply was refused above
                 parent_wbs, eps_txt = None, _t("No EPS node: the project would have no parent (refused with "
-                                               "confirm=True)")
+                                               "dry_run=false)")
             else:
                 parent_wbs = _eps_wbs_id(con, eps)
         elif mode == "baseline":
@@ -469,7 +457,7 @@ def p6_import_xer(
         if not confirm:
             res.update(would_refuse=bool(reasons), refuse_reasons=reasons)
             if reasons:
-                res["next"] = _t("confirm=True would be refused: {reasons}", reasons=_join(" ", reasons))
+                res["next"] = _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))
         return res
 
 
