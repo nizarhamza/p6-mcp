@@ -14,7 +14,7 @@ from p6mcp.registry import (
     ActivityId, CompareTo, CutPct, Limit, NonNegDays, Offset, ProjectId, RiskIterations, RiskPcts, RiskRanges, _tool,
     WhatIfEdits,
 )
-from p6mcp.registry import RiskCorrelations, RiskEvents, RiskWorkers
+from p6mcp.registry import RiskCorrelations, RiskEvents, RiskTimeLimit, RiskWorkers
 from p6mcp.core.db import _check_page, _connect, _days, _db_dt, _fmt_dt, _num, _prefer, _project_id, _slice
 from p6mcp.core.editlog import _schedule_state
 from p6mcp.core.read import _critical_clause
@@ -31,6 +31,7 @@ from p6mcp.core.reporting import _period_edges
 from p6mcp.core.risk import (
     RISK_CAVEAT_MODEL, _risk_correlations, _risk_events, _risk_iterate, _risk_workers, _RiskSim,
 )
+from p6mcp.core.risk import _risk_deadline, _risk_time_limit, RISK_TIME_LIMIT
 from p6mcp.messages import _t
 # p6_out_of_sequence
 import functools
@@ -313,7 +314,7 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
                      udf_most_likely: Optional[str] = None, udf_pessimistic: Optional[str] = None,
                      correlations: Optional[RiskCorrelations] = None, risks: Optional[RiskEvents] = None,
                      use_p6_risks: bool = False, workers: Optional[RiskWorkers] = None,
-                     offset: Offset = 0, limit: Limit = 50) -> dict:
+                     time_limit: RiskTimeLimit = RISK_TIME_LIMIT, offset: Offset = 0, limit: Limit = 50) -> dict:
     """Monte Carlo schedule risk in memory (the database is never written): each iteration draws the remaining
     duration of every open activity (not completed, not a milestone, LOE or WBS summary) from a triangular
     range, then runs the forward pass of this server's CPM engine (the one of p6_schedule_whatif: activity
@@ -334,7 +335,9 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
     100..5000, then to at most 1,500,000 activity passes (iterations_requested and iterations_note say so);
     seed (default 1) makes the run repeatable: the same project, arguments and seed give the same output,
     whatever workers is. workers: processes sharing the iterations (default min(4, CPUs - 1), 1 = none),
-    used for large runs only; parallel says how many ran. deterministic: the engine on unchanged durations
+    used for large runs only; parallel says how many ran. time_limit: seconds for the whole call (default 45,
+    0 = no limit); when it is reached the run stops after a whole iteration and every figure uses the
+    iterations done (iterations_done, time_limit_note). deterministic: the engine on unchanged durations
     (finish, finish_activity and its name, stored_finish = P6's last F9). finish: p10, p50, p80, p90, min, max
     of the project finish (latest early finish, LOE and WBS summary left out; nearest-rank percentiles).
     on_time_probability: deterministic_pct (finish at or before the deterministic one) and must_finish_pct (at
@@ -362,6 +365,8 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
         raise ValueError(_t("udf_optimistic, udf_most_likely and udf_pessimistic go together: give all three or none"))
     dflt = RISK_DEFAULT if default_range is None else _risk_pcts(default_range, "default_range")
     n_workers = _risk_workers(workers)
+    t_limit = _risk_time_limit(time_limit)
+    deadline = _risk_deadline(t_limit)
     con = _connect()
     pid = _project_id(con, project)
     con.execute("BEGIN")  # network, ranges, groups, risks and UDF values from one snapshot
@@ -429,9 +434,10 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
     sim = _RiskSim(cpm, plan, base, base_drv, dist, affected, sub, own_sub, fixed_end, fixed_top, counted, mids, seed,
                    member, coef, events)
     det_path = sim.path(base, base_drv, det_end)
-    runs, par = _risk_iterate(sim, n_iter, n_workers)
+    runs, par = _risk_iterate(sim, n_iter, n_workers, chosen=workers is not None, deadline=deadline)
     ends, crit, ms_vals, fired = runs["ends"], runs["crit"], runs["ms"], runs["fired"]
-    pct = lambda k: round(100 * k / n_iter, 2)  # noqa: E731
+    n_done = len(ends)  # fewer than n_iter when the time limit stopped the run: every figure uses these
+    pct = lambda k: round(100 * k / n_done, 2)  # noqa: E731
     pcal = cpm.pcal if cpm.pcal is not None and not cpm.pcal.error else None
     ev_rows = []
     if events:
@@ -451,8 +457,8 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
                             "activities": applied, "activities_not_drawn": len(e["ids"]) - applied,
                             "fired": nf, "fired_pct": pct(nf), "mean_delay_fired_wd": r2(m_f),
                             "mean_delay_not_fired_wd": r2(m_n), "finish_impact_wd": r2(impact),
-                            "expected_delay_wd": r2(None if impact is None else impact * nf / n_iter),
-                            "_x": None if impact is None else impact * nf / n_iter})
+                            "expected_delay_wd": r2(None if impact is None else impact * nf / n_done),
+                            "_x": None if impact is None else impact * nf / n_done})
         pos = sum(x["_x"] for x in ev_rows if x["_x"] is not None and x["_x"] > 0)
         ev_rows.sort(key=lambda x: (x["_x"] is None, -(x["_x"] or 0.0), x["id"]))
         for rank, x in enumerate(ev_rows, 1):
@@ -489,13 +495,14 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
         lo, hi, mo, src = dist.get(n, (None, None, None, "milestone" if d["task_type"] in ("TT_Mile", "TT_FinMile")
                                        else "duration_fixed"))
         rows.append({"task_code": d["task_code"], "task_name": d["task_name"], "task_type": d["task_type"],
-                     "status_code": d["status_code"], "criticality_index": round(k / n_iter, 4),
+                     "status_code": d["status_code"], "criticality_index": round(k / n_done, 4),
                      "criticality_pct": pct(k), "on_deterministic_path": n in det_path,
                      "total_float_d": _days(d["total_float_hr_cnt"], hpd), "rem_dur_d": _days(d["rem"], hpd),
                      "min_d": _days(lo, hpd), "mode_d": _days(mo, hpd), "max_d": _days(hi, hpd), "range_source": src})
     must = cpm.must
     out = _slice(rows, offset, limit)
-    out.update(project=project, iterations=n_iter, iterations_requested=n_req, seed=seed, engine_version=ENGINE_VERSION,
+    out.update(project=project, iterations=n_done, iterations_done=n_done, iterations_requested=n_req, seed=seed,
+               time_limit=t_limit, time_limit_note=None, engine_version=ENGINE_VERSION,
                engine={"match_rate": chk["match_rate"], "trusted": chk["match_rate"] is not None
                        and chk["match_rate"] >= CPM_TRUST, "open_mismatched": chk["counts"]["open_mismatched"],
                        "warning": None if chk["match_rate"] is not None and chk["match_rate"] >= CPM_TRUST else (
@@ -526,6 +533,10 @@ def p6_schedule_risk(project: ProjectId, iterations: RiskIterations = 1000, seed
     elif n_iter != n_req:
         out["iterations_note"] = _t("iterations clamped to {min}..{max}", min=RISK_ITERATIONS[0],
                                     max=RISK_ITERATIONS[1])
+    if n_done < n_iter:
+        out["time_limit_note"] = _t("The time limit of {limit:g} s stopped the run after {done} of {n} iterations: "
+                                    "every figure uses those {done}. Give a larger time_limit, or time_limit=0 for no "
+                                    "limit, to run them all.", limit=t_limit, done=n_done, n=n_iter)
     return out
 
 

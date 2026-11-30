@@ -311,6 +311,52 @@ def _xl_shown(value, fmt: str) -> str:
     return str(value)
 
 
+_XL_STYLE_KEYS = {"font": "fontId", "fill": "fillId", "border": "borderId", "alignment": "alignmentId",
+                  "protection": "protectionId", "number_format": "numFmtId"}
+
+
+_XL_FAST = ("fast",)  # key of seen: the StyleArray class when the fast path is usable, else False
+
+
+def _xl_fast_probe(cell):
+    """The StyleArray class when the openpyxl internals the fast path uses are there (the cell's _style array,
+    StyleArray and its index fields), else False: the public assignment is used for the whole workbook. Tested on
+    openpyxl 3.1.x (pyproject keeps it below 3.2)."""
+    try:
+        from openpyxl.styles.cell_style import StyleArray
+        probe = StyleArray()
+        for field in _XL_STYLE_KEYS.values():
+            setattr(probe, field, getattr(probe, field))
+        cell._style  # noqa: B018  (raises AttributeError when the cell has no style array)
+        return StyleArray
+    except (AttributeError, ImportError, TypeError):
+        return False
+
+
+def _xl_style(cell, attr: str, obj, seen: dict) -> None:
+    """cell.<attr> = obj with openpyxl's own lookup done once per style object (or number format string): openpyxl
+    hashes the object (every nested field, twice) on each assignment to find its index in the workbook's list, the
+    largest cost of a large export. seen (one per workbook): id(obj), or the format string, -> (obj, index); obj is
+    kept alive there and never changed after its first use, so the index stays its own. The cell gets the same
+    index as with the plain assignment. Whether the fast path is usable is decided once per workbook, on its first
+    cell (_xl_fast_probe); otherwise every cell takes the public assignment."""
+    fast = seen.get(_XL_FAST)
+    if fast is None:
+        fast = seen[_XL_FAST] = _xl_fast_probe(cell)
+    if not fast:
+        setattr(cell, attr, obj)
+        return
+    key = obj if isinstance(obj, str) else id(obj)
+    hit = seen.get(key)
+    if hit is None:
+        setattr(cell, attr, obj)
+        seen[key] = (obj, getattr(cell._style, _XL_STYLE_KEYS[attr]))
+        return
+    if not cell._style:  # a new cell has none yet: openpyxl's descriptor makes the same empty array
+        cell._style = fast()
+    setattr(cell._style, _XL_STYLE_KEYS[attr], hit[1])
+
+
 def _dash_book(d: dict) -> tuple[Any, dict, list]:
     """The dashboard workbook (openpyxl) of what p6_export_dashboard gathered, the data rows written
     per sheet and the 7 card values ({card, value, detail}, dates as YYYY-MM-DD). Sheets in DASH_SHEETS
@@ -375,6 +421,18 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
 
     fonts: dict = {}
     aligns: dict = {}
+    seen: dict = {}  # _xl_style: style object -> its index in this workbook
+
+    def styled(cell, attr: str, obj) -> Any:
+        _xl_style(cell, attr, obj, seen)
+        return cell
+
+    def font_of(font: str = "Calibri", size: float = 10, bold: bool = False, color: str = DASH_INK,
+                underline: Optional[str] = None):
+        fk = (font, size, bold, color, underline)
+        if fk not in fonts:
+            fonts[fk] = Font(name=font, size=size, bold=bold, color=color, underline=underline)
+        return fonts[fk]
 
     def put(ws, r: int, c: int, v, fmt: Optional[str] = None, bold: bool = False, size: float = 10,
             color: str = DASH_INK, bg: Optional[str] = None, h: Optional[str] = None, wrap: bool = False, indent: int = 0,
@@ -384,20 +442,16 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         cell = ws.cell(row=r, column=c, value=v)
         if isinstance(v, str) and v.startswith("="):
             cell.data_type = "s"  # text from the database, never a formula
-        # One Font / Alignment object per distinct style, as fill(): openpyxl hashes every new style
-        # object it is given, which was most of the export time on a large project.
-        fk = (font, size, bold, color)
-        if fk not in fonts:
-            fonts[fk] = Font(name=font, size=size, bold=bold, color=color)
-        cell.font = fonts[fk]
+        # One Font / Alignment object per distinct style, as fill(), each looked up once (styled)
+        styled(cell, "font", font_of(font, size, bold, color))
         ak = (h, valign, wrap, indent)
         if ak not in aligns:
             aligns[ak] = Alignment(horizontal=h, vertical=valign, wrap_text=wrap, indent=indent)
-        cell.alignment = aligns[ak]
+        styled(cell, "alignment", aligns[ak])
         if fmt:
-            cell.number_format = fmt
+            styled(cell, "number_format", fmt)
         if bg:
-            cell.fill = fill(bg)
+            styled(cell, "fill", fill(bg))
         return cell
 
     def merged(ws, r: int, c0: int, c1: int, v, r1: Optional[int] = None, **kw):
@@ -411,7 +465,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
 
     def link(ws, r: int, c: int, text: str, sheet: str, color: str = "0563C1", size: float = 9) -> None:
         cell = put(ws, r, c, text, size=size, color=color)
-        cell.font = Font(name="Calibri", size=size, color=color, underline="single")
+        styled(cell, "font", font_of(size=size, color=color, underline="single"))
         cell.hyperlink = Hyperlink(ref=cell.coordinate, location=f"'{sheet}'!A1", display=text)
 
     def top(ws, title: str, sub: Optional[str] = None) -> None:
@@ -437,10 +491,13 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         if title_rows:
             ws.print_title_rows = title_rows
 
+    under = Border(bottom=Side(style="thin", color=DASH_RULE))  # the rule under a section title
+    hair = Border(bottom=Side(style="hair", color=DASH_RULE))  # between the rows of a Dashboard table
+
     def section(ws, r: int, c0: int, c1: int, text: str) -> None:
         put(ws, r, c0, text, bold=True, size=11)
         for c in range(c0, c1 + 1):
-            ws.cell(r, c).border = Border(bottom=Side(style="thin", color=DASH_RULE))
+            styled(ws.cell(r, c), "border", under)
 
     def axes(ch, legend: str = "b") -> None:
         ch.roundedCorners = False
@@ -487,8 +544,8 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     def pill(ws, r: int, c: int, status: str) -> None:  # a status as colored text on its tint
         bg, fg = DASH_PILL.get(status, DASH_PILL["Completed"])
         cell = ws.cell(r, c)
-        cell.fill = fill(bg)
-        cell.font = Font(name="Calibri", size=9, bold=True, color=fg)
+        styled(cell, "fill", fill(bg))
+        styled(cell, "font", font_of(size=9, bold=True, color=fg))
 
     # ---- Schedule Overview: every activity grouped by WBS, a band row per WBS (all levels), outline levels
     ws = sheets["Schedule Overview"]
@@ -552,7 +609,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     labels = ["Path", "Order", "Activity ID", "Activity Name", "WBS", "P6 status", "Start", "Finish", "BL Finish",
               "Slip (wd)", "Remaining (d)", "Total float (d)", "Status"]
     header(ws, 4, 1, labels, [10, 7, 18, 56, 30, 12, 11, 11, 11, 10, 11, 11, 12])
-    thick = Side(style="thick", color=DASH_INK)
+    thick = Border(bottom=Side(style="thick", color=DASH_INK))
     r = 5
     for name, rows_ in groups:
         for i, a in enumerate(rows_):
@@ -566,10 +623,10 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
             pill(ws, r, 13, status)
             cls = fclass(a["tf_d"])
             if cls:
-                ws.cell(r, 12).fill = fill(DASH_TINT[cls])
+                styled(ws.cell(r, 12), "fill", fill(DASH_TINT[cls]))
             if i == len(rows_) - 1:  # the bold line under the last activity of the path
                 for c in range(1, len(labels) + 1):
-                    ws.cell(r, c).border = Border(bottom=thick)
+                    styled(ws.cell(r, c), "border", thick)
             r += 1
     if not groups:
         put(ws, 5, 1, "No activity.", color=DASH_MUTED)
@@ -593,7 +650,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
                 thr_txt]
         for j, (v, f) in enumerate(zip(vals, (None, None, "#,##0", "#,##0", "0.00" if ratio else '0.00"%"', None), strict=False)):
             put(ws, 6 + i, 1 + j, v, fmt=f, size=9, h="center" if j in (1, 5) else None)
-        ws.cell(6 + i, 2).fill = fill(DASH_TINT["pass" if res == "Pass" else "fail" if res == "Fail" else "na"])
+        styled(ws.cell(6 + i, 2), "fill", fill(DASH_TINT["pass" if res == "Pass" else "fail" if res == "Fail" else "na"]))
     counts["Reports"] = len(qrows)
     r = 6 + len(qrows) + 1
     section(ws, r, 1, 6, "About this dashboard")
@@ -681,15 +738,15 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     side_ink = _ink_on(head)
     side_soft = mix(head, 0.65) if side_ink == "FFFFFF" else DASH_MUTED
     for rr in range(1, LAST + 1):
-        ws.cell(rr, 1).fill = fill(head)
+        styled(ws.cell(rr, 1), "fill", fill(head))
         for c in range(2, col(NG)):
-            ws.cell(rr, c).fill = fill(DASH_PAGE)
+            styled(ws.cell(rr, c), "fill", fill(DASH_PAGE))
     placed: list[tuple] = []  # (chart, row, column, (width, height) in cm): anchored once every size is final
 
     def area(r0: int, r1: int, c0_: int, c1: int, color: str = "FFFFFF") -> None:
         for rr in range(r0, r1 + 1):
             for c in range(c0_, c1 + 1):
-                ws.cell(rr, c).fill = fill(color)
+                styled(ws.cell(rr, c), "fill", fill(color))
     frames: list[tuple] = []  # (r0, r1, c0, c1) drawn last, after every merge
 
     def box(r0: int, r1: int, k0: int, k1: int) -> None:
@@ -921,7 +978,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         ws.cell(rr, col(9)).value = rich(("● ", DASH_PILL.get(status, DASH_PILL["Completed"])[1], True, False, 9),
                                          (status, DASH_INK, False, False, 9))
         for c in range(col(0), col(10) + 1):
-            ws.cell(rr, c).border = Border(bottom=Side(style="hair", color=DASH_RULE))
+            styled(ws.cell(rr, c), "border", hair)
     if not ms:
         merged(ws, 31, col(0), col(10), "No milestones in this project.", size=9, color=DASH_MUTED, indent=1)
     elif len(ms) > len(shown_ms):
@@ -961,7 +1018,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
                    color=DASH_FLOAT["neg"] if j == 7 and (v or 0) < 0 else DASH_INK)
         pill(ws, rr, col(cols[-1][0]), status)
         for c in range(col(0), col(26) + 1):
-            ws.cell(rr, c).border = Border(bottom=Side(style="hair", color=DASH_RULE))
+            styled(ws.cell(rr, c), "border", hair)
     put(ws, 58, col(0), f"Showing {min(len(flagged), DASH_TABLE_ROWS)} of {len(flagged):,} critical or delayed activities.",
         size=8, color=DASH_MUTED, indent=1)
     put(ws, LAST, col(0), f"Source: {d['db']}, project {d['project']}. Values of the last F9"
@@ -1118,6 +1175,7 @@ class _XlCells:
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         self._re, self._mk = ILLEGAL_CHARACTERS_RE, (Alignment, Border, Font, PatternFill, Side)
         self._cache: dict = {}
+        self._seen: dict = {}  # _xl_style
 
     def _get(self, key: tuple, make: Callable):
         if key not in self._cache:
@@ -1141,14 +1199,14 @@ class _XlCells:
         cell = ws.cell(row=r, column=c, value=v)
         if isinstance(v, str) and v.startswith("="):
             cell.data_type = "s"  # text from the database, never a formula
-        cell.font = self._get(("font", size, bold, color), lambda: self._mk[2](name="Calibri", size=size, bold=bold,
-                                                                               color=color))
-        cell.alignment = self._get(("align", h, wrap), lambda: self._mk[0](horizontal=h, vertical="center",
-                                                                           wrap_text=wrap))
+        _xl_style(cell, "font", self._get(("font", size, bold, color), lambda: self._mk[2](
+            name="Calibri", size=size, bold=bold, color=color)), self._seen)
+        _xl_style(cell, "alignment", self._get(("align", h, wrap), lambda: self._mk[0](
+            horizontal=h, vertical="center", wrap_text=wrap)), self._seen)
         if fmt:
-            cell.number_format = fmt
+            _xl_style(cell, "number_format", fmt, self._seen)
         if bg:
-            cell.fill = self.fill(bg)
+            _xl_style(cell, "fill", self.fill(bg), self._seen)
         return cell
 
 

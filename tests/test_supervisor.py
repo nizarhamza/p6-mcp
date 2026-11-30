@@ -86,6 +86,7 @@ def test_crash_backoff_and_give_up():
 
 
 @pytest.mark.slow
+@pytest.mark.xdist_group("credential_store")  # the real Credential Manager: one worker (see test_credentials)
 def test_real_http_server_process(tmp_path, monkeypatch, golden):
     """The real p6mcp-server --http child, supervised until it serves."""
     import shutil
