@@ -315,12 +315,37 @@ _XL_STYLE_KEYS = {"font": "fontId", "fill": "fillId", "border": "borderId", "ali
                   "protection": "protectionId", "number_format": "numFmtId"}
 
 
+_XL_FAST = ("fast",)  # key of seen: the StyleArray class when the fast path is usable, else False
+
+
+def _xl_fast_probe(cell):
+    """The StyleArray class when the openpyxl internals the fast path uses are there (the cell's _style array,
+    StyleArray and its index fields), else False: the public assignment is used for the whole workbook. Tested on
+    openpyxl 3.1.x (pyproject keeps it below 3.2)."""
+    try:
+        from openpyxl.styles.cell_style import StyleArray
+        probe = StyleArray()
+        for field in _XL_STYLE_KEYS.values():
+            setattr(probe, field, getattr(probe, field))
+        cell._style  # noqa: B018  (raises AttributeError when the cell has no style array)
+        return StyleArray
+    except (AttributeError, ImportError, TypeError):
+        return False
+
+
 def _xl_style(cell, attr: str, obj, seen: dict) -> None:
     """cell.<attr> = obj with openpyxl's own lookup done once per style object (or number format string): openpyxl
     hashes the object (every nested field, twice) on each assignment to find its index in the workbook's list, the
     largest cost of a large export. seen (one per workbook): id(obj), or the format string, -> (obj, index); obj is
     kept alive there and never changed after its first use, so the index stays its own. The cell gets the same
-    index as with the plain assignment."""
+    index as with the plain assignment. Whether the fast path is usable is decided once per workbook, on its first
+    cell (_xl_fast_probe); otherwise every cell takes the public assignment."""
+    fast = seen.get(_XL_FAST)
+    if fast is None:
+        fast = seen[_XL_FAST] = _xl_fast_probe(cell)
+    if not fast:
+        setattr(cell, attr, obj)
+        return
     key = obj if isinstance(obj, str) else id(obj)
     hit = seen.get(key)
     if hit is None:
@@ -328,8 +353,7 @@ def _xl_style(cell, attr: str, obj, seen: dict) -> None:
         seen[key] = (obj, getattr(cell._style, _XL_STYLE_KEYS[attr]))
         return
     if not cell._style:  # a new cell has none yet: openpyxl's descriptor makes the same empty array
-        from openpyxl.styles.cell_style import StyleArray
-        cell._style = StyleArray()
+        cell._style = fast()
     setattr(cell._style, _XL_STYLE_KEYS[attr], hit[1])
 
 

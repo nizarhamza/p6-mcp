@@ -86,6 +86,8 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   instead of 8.3 s (warm, median of 6 runs side by side) and 9.5 s instead of 11.5 s for the first call of a
   process. Style assignment went from about 7.7 s to 0.9 s of a profiled run; the openpyxl save is now the
   largest part.
+- openpyxl is now required below 3.2 (`>=3.1,<3.2`): the fast style path is tested on 3.1.x, and it falls back
+  to openpyxl's public style assignment for the whole workbook when the internals it uses are missing.
 - `p6_schedule_risk` slices of the worker processes are about 2 s each after a calibration (they keep every worker
   busy to the end).
 - Tests: `tests/test_credentials.py` runs on an in-memory keyring except one round trip through the real
