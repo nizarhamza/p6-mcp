@@ -7,6 +7,15 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Bulk edits by filter (plan F5): `p6_update_activities`, `p6_update_activity_codes`, `p6_move_activities`,
+  `p6_update_udfs`, `p6_update_assignments`, `p6_add_assignments` and `p6_delete_assignments` take `where=` (the
+  filters of `p6_query_activities`), `exclude=` (Activity IDs) and `set=` (the item keys without task_code) instead
+  of items: one item per matched activity, at most 500, all or nothing. The dry run reports the filter (matched,
+  excluded, to change, the first 20 by name) and its plan lists every activity, so the confirmation token is bound
+  to that exact list. `set=` of `p6_update_activities` takes durations, constraint and physical %, not names or
+  actual dates. The assignment tools skip, and report, the activities where the change does not apply (completed
+  activities, milestones and activities that already have the resource for an add; activities without the
+  assignment for an update or a delete).
 - Resource writes (plan F4): `p6_add_assignments` assigns resources or roles to activities, `p6_delete_assignments`
   removes assignments, `p6_update_assignments` swaps an assignment's resource or role (`new_resource`, `new_role`)
   and `p6_create_resource` creates a resource with its calendar and price. They follow what P6 25.12 writes, measured

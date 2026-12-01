@@ -3,19 +3,20 @@ activity delete."""
 
 from __future__ import annotations
 
+import builtins
 from typing import Mapping, Optional
 
 from p6mcp.core.constants import ACT_LINKS_CAP, STATUS_NAMES, TYPE_NAMES
 from p6mcp.registry import (
-    ActEdits, ActivityId, AsgEdits, AsgNews, AsgRefs, LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities,
-    ProjectId, ResourceType, _tool, UdfEdits,
+    ActEdits, ActivityId, ActSet, ActWhere, AsgEdits, AsgNews, AsgPick, AsgRefs, AsgSet, CodeSet, ExcludeCodes,
+    LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities, ProjectId, ResourceType, _tool, UdfEdits, UdfSet, WbsSet,
 )
 from p6mcp.core.db import _alive, _cols, _connect, _now_str, _project_id, _task
 from p6mcp.core.props import _sched_options
 from p6mcp.core.read import _act_details, _rel_row_fn, _rel_sql
 from p6mcp.core.writes import (
-    _act_add_batch, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_add, _asg_delete, ASG_SWAP_KEYS, _asg_swap,
-    _asg_update, _batch, _batch_commit, _rsrc_create,
+    _act_add_batch, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_add, _asg_delete, _asg_skip, ASG_SWAP_KEYS,
+    _asg_swap, _asg_update, _batch, _batch_commit, _rsrc_create, _skip, _where_head, _where_items,
     _commit, _items_arg, _link_batch, MAX_BATCH, NEW_DATES_NOTE, _rel_add, _rel_delete, _rel_update,
     _side_effects, _sum_plan, _summaries_stale, _udf_next, _udf_set, _write_session,
 )
@@ -65,7 +66,9 @@ def p6_update_relationships(project: ProjectId, items: LinkEdits, confirm: bool 
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_activities(project: ProjectId, items: ActEdits, confirm: bool = False) -> dict:
+def p6_update_activities(project: ProjectId, items: Optional[ActEdits] = None, where: Optional[ActWhere] = None,
+                         exclude: Optional[ExcludeCodes] = None, set: Optional[ActSet] = None,
+                         confirm: bool = False) -> dict:
     """Edit activities in one transaction (all or nothing), e.g. a progress update. Item: {task_code, task_name,
     original_days, remaining_days (days of the activity calendar, 0 or more), constraint, constraint_date,
     actual_start, actual_finish, physical_pct (0 to 100), allow_after_data_date}. Planned dates are not editable:
@@ -75,15 +78,17 @@ def p6_update_activities(project: ProjectId, items: ActEdits, confirm: bool = Fa
     actual finish is not before the actual start; actual dates after the data date need
     allow_after_data_date=True. actual_start makes it In Progress, actual_finish Completed; a milestone has one
     date: either actual date sets both and completes it. items: one report per item (its plan or the error); one
-    edit log entry per activity. At most 500 items."""
-    items = _items_arg(items)
+    edit log entry per activity. At most 500 items. Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter). set= takes durations, constraint and
+    physical_pct (names and actual dates differ per activity)."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, set, ActSet.__annotations__)
         b = _batch(con, items, lambda i, it: _act_update(con, project, it))
         for rep, it in zip(b["items"], items, strict=False):
             rep["item"] = it
         head = _t("Update 1 activity") if len(items) == 1 else _t("Update {n} activities", n=len(items))
-        return _batch_commit(con, b, confirm, head, backup)
+        return _with_filter(_batch_commit(con, b, confirm, _where_head(head, flt), backup), flt)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
@@ -112,7 +117,9 @@ def p6_add_activities(project: ProjectId, items: NewActivities, confirm: bool = 
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = False) -> dict:
+def p6_update_assignments(project: ProjectId, items: Optional[AsgEdits] = None, where: Optional[ActWhere] = None,
+                          exclude: Optional[ExcludeCodes] = None, set: Optional[AsgSet] = None,
+                          confirm: bool = False) -> dict:
     """Set the units of resource assignments, or swap their resource or role, in one transaction (all or nothing),
     as P6 recalculates them. Item: {taskrsrc_id (p6_get_activity assignments), or task_code with resource
     (Resource ID) or role, then budgeted_units, actual_units, remaining_units, at_completion_units (= actual +
@@ -120,16 +127,21 @@ def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = F
     activity; costs = units x the current price when linked; units/time follow. Swap (not started activities):
     units/time reset to the new resource's default; units follow the duration, or on Fixed Units the units stay
     and the duration follows (F9 in P6). One edit log entry per assignment. summaries_stale: P6's summary tables
-    are never written (run Summarize in P6)."""
-    items = _items_arg(items)
+    are never written (run Summarize in P6). Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter). set= names the resource and/or role;
+    activities without that assignment are skipped."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, set, AsgSet.__annotations__)
         keys: list[tuple] = []
         now = _now_str(con)
 
         def apply_one(i: int, it) -> dict:
             if not isinstance(it, Mapping):
                 raise ValueError(_t("an item must be an object"))
+            why = _asg_skip(con, project, it, "update") if flt else None
+            if why:
+                return _skip(it["task_code"], why)
             x = _asg_swap(con, project, it, now) if any(it.get(k) for k in ASG_SWAP_KEYS) else \
                 _asg_update(con, project, it)
             keys.append(x["_sum"])
@@ -139,22 +151,34 @@ def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = F
         for rep, it in zip(b["items"], items, strict=False):
             rep["item"] = it
         sums = _summaries_stale(con, keys)
-        res = _batch_commit(con, b, confirm, _t("Update units of {n} assignment(s)", n=len(items)), backup,
-                            tail=_sum_plan(sums))
+        res = _batch_commit(con, b, confirm, _where_head(_t("Update units of {n} assignment(s)", n=len(items)), flt),
+                            backup, tail=_sum_plan(sums))
         res["summaries_stale"] = sums
-        return res
+        return _with_filter(res, flt)
 
 
-def _asg_batch(project: str, items, confirm: bool, one, head: str) -> dict:
-    """Shared body of the add and delete assignment tools: a _batch with the summary tables reported stale."""
-    items = _items_arg(items)
+def _with_filter(res: dict, flt: Optional[dict]) -> dict:
+    """The filter report and the count of skipped items on a where= result."""
+    if flt:
+        res["filter"] = flt
+        skipped = sum(1 for r in res.get("items", ()) if r.get("skipped"))
+        if skipped:
+            res["skipped"] = skipped
+    return res
+
+
+def _asg_batch(project: str, items, where, exclude, values, confirm: bool, one, mode: str) -> dict:
+    """Shared body of the add and delete assignment tools: a _batch with the summary tables reported stale; with
+    where=, the activities _asg_skip leaves alone are reported as skipped."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, values, AsgPick.__annotations__)
         keys: list[tuple] = []
         now = _now_str(con)
 
         def apply_one(i: int, it) -> dict:
-            x = one(con, it, now)
+            why = _asg_skip(con, project, it, mode) if flt and isinstance(it, Mapping) else None
+            x = _skip(it["task_code"], why) if why else one(con, it, now)
             keys.append(x["_sum"])
             return x
 
@@ -162,35 +186,44 @@ def _asg_batch(project: str, items, confirm: bool, one, head: str) -> dict:
         for rep, it in zip(b["items"], items, strict=False):
             rep["item"] = it
         sums = _summaries_stale(con, keys)
-        res = _batch_commit(con, b, confirm, head, backup, tail=_sum_plan(sums))
+        head = _t("Add {n} assignment(s)", n=len(items)) if mode == "add" else \
+            _t("Delete {n} assignment(s)", n=len(items))
+        res = _batch_commit(con, b, confirm, _where_head(head, flt), backup, tail=_sum_plan(sums))
         res["summaries_stale"] = sums
-        return res
+        return _with_filter(res, flt)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
-def p6_add_assignments(project: ProjectId, items: AsgNews, confirm: bool = False) -> dict:
+def p6_add_assignments(project: ProjectId, items: Optional[AsgNews] = None, where: Optional[ActWhere] = None,
+                       exclude: Optional[ExcludeCodes] = None, set: Optional[AsgPick] = None,
+                       confirm: bool = False) -> dict:
     """Assign resources or roles to activities in one transaction (all or nothing), as P6's Resources tab does.
     Item: {task_code, resource (Resource ID) and/or role (Role ID)}. Units = the resource's default units/time x
     the activity's durations (on a started activity, actual = budget - remaining), the resource's primary role
     and current price; the activity's duration never changes; the first resource becomes the primary resource;
     costs of the activity's other assignments are recalculated at the current price, as P6 does. Completed
     activities and milestones are refused. items: one report per item (taskrsrc_id of the new assignment).
-    summaries_stale: P6's summary tables are never written (run Summarize in P6)."""
-    return _asg_batch(project, items, confirm, lambda con, it, now: _asg_add(con, project, it, now),
-                      _t("Add {n} assignment(s)", n=len(items) if isinstance(items, (list, tuple)) else 0))
+    summaries_stale: P6's summary tables are never written (run Summarize in P6). Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter).
+    Completed activities, milestones and activities that already have the resource are skipped."""
+    return _asg_batch(project, items, where, exclude, set, confirm,
+                      lambda con, it, now: _asg_add(con, project, it, now), "add")
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_delete_assignments(project: ProjectId, items: AsgRefs, allow_actuals: bool = False,
-                          confirm: bool = False) -> dict:
+def p6_delete_assignments(project: ProjectId, items: Optional[AsgRefs] = None, where: Optional[ActWhere] = None,
+                          exclude: Optional[ExcludeCodes] = None, set: Optional[AsgPick] = None,
+                          allow_actuals: bool = False, confirm: bool = False) -> dict:
     """Remove resource or role assignments in one transaction (all or nothing), as P6 does. Item: {taskrsrc_id
     (p6_get_activity assignments), or task_code with resource and/or role}. The activity's duration never changes;
     its unit totals drop; it loses its primary resource when that resource leaves; the other assignments' costs
     are recalculated at the current price. An assignment with actual units is refused unless allow_actuals=True
     (P6 warns that the actuals are lost). Hard delete, with its UDF values and cost, hour and code rows.
-    summaries_stale: P6's summary tables are never written (run Summarize in P6)."""
-    return _asg_batch(project, items, confirm, lambda con, it, now: _asg_delete(con, project, it, allow_actuals, now),
-                      _t("Delete {n} assignment(s)", n=len(items) if isinstance(items, (list, tuple)) else 0))
+    summaries_stale: P6's summary tables are never written (run Summarize in P6). Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter).
+    Activities without the assignment are skipped."""
+    return _asg_batch(project, items, where, exclude, set, confirm,
+                      lambda con, it, now: _asg_delete(con, project, it, allow_actuals, now), "delete")
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
@@ -217,16 +250,18 @@ def p6_create_resource(resource_id: str, name: str, resource_type: ResourceType 
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_udfs(project: ProjectId, items: UdfEdits, confirm: bool = False) -> dict:
+def p6_update_udfs(project: ProjectId, items: Optional[UdfEdits] = None, where: Optional[ActWhere] = None,
+                   exclude: Optional[ExcludeCodes] = None, set: Optional[UdfSet] = None, confirm: bool = False) -> dict:
     """Set or clear activity UDF values ('User Defined' columns of P6, labels in p6_list_udfs) in one transaction
     (all or nothing). Item: {task_code, udf, value} or {task_code, udf, clear: true}. value per data type: text
     (255 characters max), number (2 decimals), integer, cost, start_date / finish_date 'YYYY-MM-DD[ HH:MM]' (a date
     alone is stored at 00:00), indicator UDF_G0..UDF_G4, code (short name or name of a UDF code). Formula UDFs are
     refused. Dates and float are not affected (no F9 needed). items: one report per item (udf before / after, or
-    the error). One edit log entry per value."""
-    items = _items_arg(items)
+    the error). One edit log entry per value. Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter)."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, set, UdfSet.__annotations__)
 
         def apply_one(i: int, it) -> dict:
             if not isinstance(it, Mapping):
@@ -236,32 +271,36 @@ def p6_update_udfs(project: ProjectId, items: UdfEdits, confirm: bool = False) -
         b = _batch(con, items, apply_one)
         for rep, it in zip(b["items"], items, strict=False):
             rep["item"] = it
-        return _udf_next(_batch_commit(con, b, confirm, _t("Set {n} activity UDF value(s) in {project}",
-                                                           n=len(items), project=project), backup))
+        head = _where_head(_t("Set {n} activity UDF value(s) in {project}", n=len(items), project=project), flt)
+        return _with_filter(_udf_next(_batch_commit(con, b, confirm, head, backup)), flt)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_update_activity_codes(project: ProjectId, items: CodeEdits, confirm: bool = False) -> dict:
+def p6_update_activity_codes(project: ProjectId, items: Optional[CodeEdits] = None, where: Optional[ActWhere] = None,
+                             exclude: Optional[ExcludeCodes] = None, set: Optional[CodeSet] = None,
+                             confirm: bool = False) -> dict:
     """Assign or clear activity code values in one transaction (all or nothing). Item: {task_code, code_type, code_value} assigns the value (it replaces the activity's
     current value of that type: P6 keeps one per type), {task_code, code_type, clear: true} removes it.
     code_type: the type name as the project sees it (its own project codes, then its EPS codes, then
     global codes; case ignored). code_value: the code's short name, else its path (e.g. 'CON.MEC'), else
     its name; several matches are refused with their paths. items: one report per item (code type,
     scope, value before / after, or the error). One edit log entry per value. Codes do not move dates:
-    no project is marked stale, no F9 needed (schedule_effect). At most 500 items."""
-    items = _items_arg(items)
+    no project is marked stale, no F9 needed (schedule_effect). At most 500 items. Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter)."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, set, CodeSet.__annotations__)
         b = _batch(con, items, lambda i, it: _code_set(con, project, it))
         for rep, it in zip(b["items"], items, strict=False):
             rep["item"] = it
-        res = _batch_commit(con, b, confirm, _t("Set {n} activity code value(s) in {project}", n=len(items),
-                                                project=project), backup)
-        return _codes_next(res)
+        head = _where_head(_t("Set {n} activity code value(s) in {project}", n=len(items), project=project), flt)
+        return _with_filter(_codes_next(_batch_commit(con, b, confirm, head, backup)), flt)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_move_activities(project: ProjectId, items: WbsMoves, confirm: bool = False) -> dict:
+def p6_move_activities(project: ProjectId, items: Optional[WbsMoves] = None, where: Optional[ActWhere] = None,
+                       exclude: Optional[ExcludeCodes] = None, set: Optional[WbsSet] = None,
+                       confirm: bool = False) -> dict:
     """Move activities to another WBS node of the same project in one transaction (all or nothing). Item: {task_code, wbs}; wbs: the WBS code as p6_list_wbs shows it (with or
     without the leading Project ID, e.g. 'DEMO-A.CON' or 'CON'), else the WBS name when one node of the
     project has it. The project node itself is allowed (P6 keeps activities directly under the project);
@@ -269,12 +308,13 @@ def p6_move_activities(project: ProjectId, items: WbsMoves, confirm: bool = Fals
     wbs_summaries = WBS summary activities whose span changes, or the error). Dates depend on the WBS only
     through WBS summary activities: the project is marked stale (F9) only when one spans the old or the
     new WBS (schedule_effect says which). WBS rollups follow at once; P6's summary tables only after Tools
-    > Summarize (summaries_stale). One edit log entry per activity. At most 500 items."""
-    items = _items_arg(items)
+    > Summarize (summaries_stale). One edit log entry per activity. At most 500 items. Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter)."""
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, set, WbsSet.__annotations__)
         trees: dict = {}
-        pids: set = set()
+        pids: builtins.set = builtins.set()
 
         def apply_one(i: int, it) -> dict:
             x = _act_move(con, project, it, trees)
@@ -287,10 +327,9 @@ def p6_move_activities(project: ProjectId, items: WbsMoves, confirm: bool = Fals
         sums = _summaries_stale(con, [(p, None, None) for p in sorted(pids)])
         head = (_t("Move 1 activity to another WBS in {project}", project=project) if len(items) == 1 else
                 _t("Move {n} activities to another WBS in {project}", n=len(items), project=project))
-        res = _batch_commit(con, b, confirm, head, backup,
-                            tail=_sum_plan(sums))
+        res = _batch_commit(con, b, confirm, _where_head(head, flt), backup, tail=_sum_plan(sums))
         res["summaries_stale"] = sums
-        return _moves_next(res, bool(b["projects"]))
+        return _with_filter(_moves_next(res, bool(b["projects"])), flt)
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})

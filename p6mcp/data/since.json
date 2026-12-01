@@ -12,8 +12,11 @@
   },
   "p6_add_assignments": {
    "args": {
+    "exclude": "4.1.0",
     "items": "4.1.0",
-    "project": "4.1.0"
+    "project": "4.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "4.1.0"
   },
@@ -133,8 +136,11 @@
   "p6_delete_assignments": {
    "args": {
     "allow_actuals": "4.1.0",
+    "exclude": "4.1.0",
     "items": "4.1.0",
-    "project": "4.1.0"
+    "project": "4.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "4.1.0"
   },
@@ -509,8 +515,11 @@
   },
   "p6_move_activities": {
    "args": {
+    "exclude": "4.1.0",
     "items": "3.6.0",
-    "project": "3.6.0"
+    "project": "3.6.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "3.6.0"
   },
@@ -740,22 +749,31 @@
   },
   "p6_update_activities": {
    "args": {
+    "exclude": "4.1.0",
     "items": "3.1.0",
-    "project": "3.1.0"
+    "project": "3.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "3.1.0"
   },
   "p6_update_activity_codes": {
    "args": {
+    "exclude": "4.1.0",
     "items": "3.6.0",
-    "project": "3.6.0"
+    "project": "3.6.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "3.6.0"
   },
   "p6_update_assignments": {
    "args": {
+    "exclude": "4.1.0",
     "items": "1.1.0",
-    "project": "1.1.0"
+    "project": "1.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "1.1.0"
   },
@@ -783,8 +801,11 @@
   },
   "p6_update_udfs": {
    "args": {
+    "exclude": "4.1.0",
     "items": "1.2.0",
-    "project": "1.2.0"
+    "project": "1.2.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
    },
    "since": "1.2.0"
   },

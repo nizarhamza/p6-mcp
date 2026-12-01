@@ -9,21 +9,21 @@ from collections import Counter
 from typing import Any, Optional, get_args
 
 from p6mcp.core.constants import (
-    ACT_EXTRA, ACT_LINKS_CAP, _cstr_label, HPD_SQL, STATUSES, SUMMARY_TYPES, UDF_KINDS, UDF_PROJECT_TABLES,
+    ACT_EXTRA, ACT_LINKS_CAP, _cstr_label, HPD_SQL, SUMMARY_TYPES, UDF_KINDS, UDF_PROJECT_TABLES,
 )
 from p6mcp.registry import (
     ActFields, ActivityId, CpMode, DateStr, Depth, DetailArg, Direction, Limit, Offset, PathNo, ProjectId, ProjOrder,
     Explain, RowFields, Status, _tool, UdfFilters, UdfNames,
 )
 from p6mcp.core.db import (
-    _act_from, _act_row, _act_view, _alive, _baseline_pid, _bound, _brief, _brief_on, _cols, _connect, _db_dt, _dict,
-    _hours_out, _name_arg, _num, _page, _project_hpd, _project_id, _row_fields, _shape, _slice, _task,
+    _act_from, _act_row, _act_view, _alive, _baseline_pid, _brief, _brief_on, _cols, _connect, _db_dt, _dict,
+    _hours_out, _num, _page, _project_hpd, _project_id, _row_fields, _shape, _slice, _task,
 )
 from p6mcp.core.props import _lag_info
 from p6mcp.core.editlog import _schedule_state
-from p6mcp.core.wbs_codes import _act_agg_sql, _code_filter, _eps_tree, _merge_agg, _name_sep, _rollup, _wbs_tree
+from p6mcp.core.wbs_codes import _act_agg_sql, _eps_tree, _merge_agg, _name_sep, _rollup, _wbs_tree
 from p6mcp.core.read import (
-    _act_details, _critical_clause, _rel_page, _udf_filter, _udf_out, _udf_type, _udf_values, _wbs_of,
+    _act_details, _act_where, _critical_clause, _rel_page, _udf_out, _udf_type, _udf_values, _wbs_of,
 )
 from p6mcp.core.reporting import _bl_planned_by_wbs
 from p6mcp.messages import _t
@@ -207,41 +207,20 @@ def p6_query_activities(
     what matched. fields= keeps task_code plus the fields named, for smaller pages. udf_filter: UDF conditions (labels
     as p6_list_udfs shows them), all to hold; a date alone covers the whole day; udf_filter (info) tells what was
     used. udfs: labels added to each row as udfs {label: value} (None when empty; kept whole in brief rows)."""
-    status = _name_arg("status", status, STATUSES)
     row_fn = _act_row(fields, detail)
     if isinstance(udfs, str):
         udfs = [udfs]
     con = _connect()
     pid = _project_id(con, project)
-    cflt, cargs, cinfo = _code_filter(con, pid, code_type, code_value, include_child_codes)
-    uflt, uargs, uinfo = _udf_filter(con, udf_filter)
+    flt, fargs, finfo = _act_where(con, pid, name_contains, code_prefix, wbs_name_contains, status,
+                                   max_total_float_days, start_after, finish_before, code_type, code_value,
+                                   include_child_codes, udf_filter)
     utypes = list({y["udf_type_id"]: y for y in (_udf_type(con, "TASK", u) for u in udfs or ())}.values())
     if utypes:
         base_fn = row_fn
         row_fn = lambda r: {**base_fn(r), "_tid": r["task_id"]}  # noqa: E731
-    q = _act_from(con) + cflt + uflt
-    args: list[Any] = [pid, *cargs, *uargs]
-    if name_contains:
-        q += " AND t.task_name LIKE ?"
-        args.append(f"%{name_contains}%")
-    if code_prefix:
-        q += " AND t.task_code LIKE ?"
-        args.append(f"{code_prefix}%")
-    if wbs_name_contains:
-        q += " AND w.wbs_name LIKE ?"
-        args.append(f"%{wbs_name_contains}%")
-    if status:
-        q += " AND t.status_code = ?"
-        args.append(STATUSES[status])
-    if max_total_float_days is not None:
-        q += f" AND t.total_float_hr_cnt <= ? * {HPD_SQL}"
-        args.append(max_total_float_days)
-    if start_after:
-        q += " AND COALESCE(t.act_start_date, t.early_start_date) >= ?"
-        args.append(_bound(start_after, "start_after", end=False))
-    if finish_before:
-        q += " AND COALESCE(t.act_end_date, t.early_end_date) <= ?"
-        args.append(_bound(finish_before, "finish_before", end=True))
+    q = _act_from(con) + flt
+    args: list[Any] = [pid, *fargs]
     q += " ORDER BY COALESCE(t.act_start_date, t.early_start_date), t.task_code, t.task_id"
     con.execute("BEGIN")  # the page and its UDF values from one snapshot
     try:
@@ -252,10 +231,7 @@ def p6_query_activities(
                 r["udfs"] = vals[r.pop("_tid")]
     finally:
         con.rollback()
-    if cinfo:
-        res["code_filter"] = cinfo
-    if uinfo:
-        res["udf_filter"] = uinfo
+    res.update(finfo)
     return res
 
 
