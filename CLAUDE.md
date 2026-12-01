@@ -95,6 +95,12 @@ stay outside this repository.
   `call_tool`: an unregistered removed name raises ToolError in the user's language; local `mcp` and the remote
   server); `skills.removed_note` reports a skill that names a removed tool (check_skill strict, house_problems).
   Tests: `tests/test_api_bridge.py`.
+- `p6mcp/data/since.json` (plan 4.0, 7.3; packaged): {schema, next, last_tag, tools {tool: {since, args {arg:
+  version}}}}, the first release tag that had each current tool and argument (`confirm` left out), written by
+  `tools/gen_since.py` from the `v*` tags (`git fetch --tags`; `--next` = the version being developed, what no tag has
+  gets it; `--check`). `tests/test_since.py` checks it lists exactly the registered tools and their parameters (no tags
+  needed). The skill shop reads it to refuse a skill whose calls need more than its `min_app_version`. A new tool or
+  argument: run `python tools/gen_since.py`.
 - `p6mcp/remote/` (3.2, plan in `MCP_P6\REMOTE_ACCESS_PLAN.md`, outside this repo): remote access for claude.ai and
   ChatGPT. `server.py` = `p6mcp-server --remote` (127.0.0.1 only, own MCPServer built from `server.REGISTERED`
   with `policy.remote_listed`, OAuth resource-server settings for `https://<remote_public_host>/mcp`,
