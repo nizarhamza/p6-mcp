@@ -1019,6 +1019,24 @@ class ExpenseEdit(ExpenseSet, total=False):
 ExpenseEdits = Annotated[list[ExpenseEdit], Field(min_length=1, description="Expenses to add, change or delete.")]
 
 
+# ----------------------------------------------------------------- out-of-sequence fixes (4.1.0, plan F9)
+
+class _OosFixKeys(TypedDict):
+    task_pred_id: int
+    fix: Literal["record_predecessor_progress", "change_type", "relax_lag", "delete_link"]
+
+
+class OosFix(_OosFixKeys, total=False):
+    """One fix of an out-of-sequence link (task_pred_id and the fix names of p6_out_of_sequence); actual_start /
+    actual_finish: the real dates, required by record_predecessor_progress (the keys its proposal lists)."""
+    actual_start: str
+    actual_finish: str
+
+
+OosFixes = Annotated[list[OosFix], Field(min_length=1, description="Fixes, one per out-of-sequence link.")]
+OosFixAll = Literal["change_type", "relax_lag", "delete_link"]
+
+
 # ----------------------------------------------------------------- activity code values and WBS moves
 
 class _CodeEditKeys(TypedDict):

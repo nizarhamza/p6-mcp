@@ -7,6 +7,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Out-of-sequence fixes applied (plan F9): `p6_fix_out_of_sequence` applies the proposals of `p6_out_of_sequence`
+  in one transaction, all or nothing: `fixes` (one fix per link: change_type, relax_lag, delete_link, or
+  record_predecessor_progress with the real actual dates) or `fix` (change_type, relax_lag or delete_link for every
+  out-of-sequence link it fits; the others are reported in skipped). The proposals are recomputed at the call, and
+  the edits go through the functions of the relationship and activity tools. The dry run gives the effect from this
+  server's CPM engine on the edited network, in the same transaction: project finish, out-of-sequence links,
+  critical and negative float counts before and after. 81 tools.
 - Steps, notebooks and expenses writes (plan F7): `p6_update_steps`, `p6_update_notebooks` and
   `p6_update_expenses` add, change or delete activity steps (name, weight, % complete, completed, description),
   notebook topics (written from plain text, replaced, appended to or deleted) and expenses (category, cost account,
@@ -17,7 +24,6 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   = sum(weight x step %) / sum(weight). Remaining cost when not given follows the budget on a not started activity;
   on a started one a budget change leaves it and an actual cost comes out of the at completion cost (or adds to it
   with the project option "Add Actual to Remaining"). Replaying the sample gave P6's rows apart from ids and stamps.
-  80 tools.
 - Calendar edits (plan F6): `p6_update_calendar` changes one calendar, as P6's Enterprise > Calendars > Modify:
   holidays (dates or ranges), work day exceptions with their shifts, exceptions removed (back to the work week), the
   shifts of each weekday, hours per day, week, month and year (never recomputed unless asked:
@@ -48,6 +54,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   actual units needs `allow_actuals=True` (P6 warns). Not handled (not measured): a swap on a started activity, and
   a swap that changes units/time on a Fixed Units/Time activity. Replaying the sample's actions gave the same
   assignment and activity values as P6 apart from ids, stamps and the dates P6's automatic rescheduling moved.
+
+### Fixed
+
+- `p6_out_of_sequence`: the proposals for a link from another project named it with `predecessor_project`, which
+  the 4.0 relationship tools refuse; they use `other_project`.
 
 ### Changed
 

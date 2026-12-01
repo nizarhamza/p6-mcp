@@ -280,6 +280,14 @@
    },
    "since": "1.0.0"
   },
+  "p6_fix_out_of_sequence": {
+   "args": {
+    "fix": "4.1.0",
+    "fixes": "4.1.0",
+    "project": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_float_analysis": {
    "args": {
     "code_type": "1.0.0",

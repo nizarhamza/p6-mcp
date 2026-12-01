@@ -56,6 +56,7 @@ TOOL_KIND: dict[str, str] = {
     "p6_create_baseline": WRITE, "p6_set_baseline": WRITE,  # 4.1.0: baseline copy, project baseline
     "p6_update_calendar": WRITE,  # 4.1.0 (F6): exceptions, work week, hours per period of one calendar
     "p6_update_steps": WRITE, "p6_update_notebooks": WRITE, "p6_update_expenses": WRITE,  # 4.1.0 (F7)
+    "p6_fix_out_of_sequence": WRITE,  # 4.1.0 (F9): applies p6_out_of_sequence proposals through the edit functions
     "p6_eppm_schedule": WRITE,  # schedules on the P6 EPPM server (two-step flow), then pulls
     "p6_eppm_discard": WRITE,  # drops pending changes of the local working copy (the server is not touched)
     # destructive
