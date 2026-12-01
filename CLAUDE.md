@@ -817,6 +817,18 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
   actuals and cost link Y, overtime and timesheet N), base currency, `RSRC_TYPES` (nonlabor = RT_Equip); one
   RSRCRATE row (price, max units/time, start 1 January of this year as P6); Resource ID unique (case ignored) and
   within PREFER.rsrc_short_len. Tests: tests/test_assignments_add_delete.py.
+- **Leveling check** (4.1.0, plan F11): `p6_leveling_check` (tools/engine.py) on `core/leveling.py`. P6 25.12
+  (private samples) stores no leveling date; its leveling options sit in the PROJPROP scheduling blob (level_* keys
+  and LevelPriorityList, `_sched_options`) whether or not leveling ran (level_keep_sched_date_flag follows the last
+  leveling dialog). With "Preserve scheduled early and late dates" leveling moves only TASK restart_date /
+  reend_date (and TASKRSRC remaining dates, planned dates of not started activities): `_remaining_delays`. Without
+  it, P6 rewrites the early and late dates, float and PROJECT.scd_end_date: `_level_gaps(cpm, run, only, dates)`
+  runs the engine's forward pass for one activity at a time with every other activity at its stored dates
+  (`forward(plan, fixed=(stored, [n]))`) and keeps the activities with resource assignments that start (in
+  progress: finish) more than `LEVEL_TOL_H` later than that (own leveling delay). `p6_cpm_validate`: cause class
+  `leveled` first in `CAUSE_CLASSES`; `_cpm_compare` passes the gaps of the early-date mismatches to
+  `_cpm_classify`, which, on a leveled project, lets rows inherit leveled before taking their own stale_f9 evidence
+  (leveling rewrites the rows after the last F9). Tests: tests/test_leveling_check.py.
 - **Out-of-sequence fixes applied** (4.1.0, plan F9): `p6_fix_out_of_sequence` (tools/engine.py, after
   `p6_out_of_sequence`). In one write session: `_oos_links` (the links now), `_oos_fix_list` (fixes= one per link, or
   fix= for every link, never the dates fix), `_cpm_load` + run for the before measure (`_oos_measure`: finish,
