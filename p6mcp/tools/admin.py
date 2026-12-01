@@ -485,7 +485,7 @@ def _bl_base_type(con, baseline_type: Optional[str]) -> tuple[Optional[int], Opt
     if not {"base_type_id", "base_type"} <= _cols(con, "BASETYPE"):
         raise ValueError(_t("Baseline type not found: {baseline_type!r}: {types}", baseline_type=baseline_type,
                             types=[]))
-    rows = con.execute("SELECT base_type_id, base_type FROM BASETYPE" + _alive(con, "BASETYPE")).fetchall()
+    rows = con.execute("SELECT base_type_id, base_type FROM BASETYPE WHERE 1 = 1" + _alive(con, "BASETYPE")).fetchall()
     hit = [r for r in rows if r[1] == baseline_type] or [r for r in rows if str(r[1]).lower() == baseline_type.lower()]
     if len(hit) != 1:
         raise ValueError(_t("Baseline type not found: {baseline_type!r}: {types}", baseline_type=baseline_type,

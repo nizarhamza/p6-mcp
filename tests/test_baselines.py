@@ -172,6 +172,25 @@ def test_user_baseline_row_created_when_missing(p6):
     assert p6.call("p6_set_baseline", project="DEMO-A", user_baseline="DEMO-A - B1")["unchanged"] is True
 
 
+def test_baseline_type(p6):
+    con = sqlite3.connect(p6.db)
+    con.execute("CREATE TABLE BASETYPE (base_type_id INTEGER PRIMARY KEY, base_type_seq_num INTEGER, base_type TEXT, "
+                "delete_session_id INTEGER)")
+    con.executemany("INSERT INTO BASETYPE VALUES (?, ?, ?, ?)", [(103, 10, "Management Sign-Off Baseline", None),
+                                                                 (107, 20, "Mid Project Status Baseline", None),
+                                                                 (108, 30, "Old type", 5)])
+    con.commit()
+    con.close()
+    p6.s._cols_cache.clear()
+    p6.s._schema_cache.clear()
+    p6.set(trusted_schemas=[fingerprint(p6.db)])
+    res = p6.apply("p6_create_baseline", project="DEMO-A", baseline_type="mid project status baseline")
+    assert res["baseline"]["base_type"] == "Mid Project Status Baseline"
+    assert rows(p6, "SELECT base_type_id FROM PROJECT WHERE proj_short_name = 'DEMO-A - B1'") == [(107,)]
+    with pytest.raises(ValueError, match="Baseline type not found"):  # a deleted type is not offered
+        p6.call("p6_create_baseline", project="DEMO-A", baseline_type="Old type")
+
+
 def test_delete_project_removes_its_baseline_copy(p6):
     p6.apply("p6_create_baseline", project="DEMO-A", set_as_project_baseline=True)
     res = p6.apply("p6_delete_project", project="DEMO-A - B1")
