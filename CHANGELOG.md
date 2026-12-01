@@ -62,6 +62,12 @@ release with its replacement in the message.
   `p6_float_origin`, `p6_redundant_links`, the `check=` pages of `p6_health_check` and the `flag=` pages of
   `p6_update_integrity` (were 100).
 
+### Added
+
+- `p6mcp/data/since.json` (packaged): the first release of every tool and argument, written from the release tags by
+  `tools/gen_since.py` (`--check` in the release steps). The skill shop's catalog check refuses a skill whose calls
+  need a newer app than its `min_app_version` (plan 7.3).
+
 ### Changed
 
 - Smaller tool list (O1, first part): the published input schemas leave out the null branch of optional parameters
