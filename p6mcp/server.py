@@ -216,7 +216,7 @@ from p6mcp.tools.database import (  # noqa: F401  (re-exported)
 from p6mcp.tools.writes import (  # noqa: F401  (re-exported)
     p6_add_relationships, p6_delete_activity, p6_delete_relationships, p6_update_activities, p6_update_assignments,
     p6_update_relationships, p6_update_udfs,
-    p6_add_activities,
+    p6_add_activities, p6_add_assignments, p6_create_resource, p6_delete_assignments,
 )
 from p6mcp.tools.writes import p6_move_activities, p6_update_activity_codes  # noqa: F401  (re-exported)
 from p6mcp.tools.progress import p6_import_progress  # noqa: F401  (re-exported)

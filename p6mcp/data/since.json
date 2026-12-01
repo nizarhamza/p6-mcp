@@ -10,6 +10,13 @@
    },
    "since": "3.6.0"
   },
+  "p6_add_assignments": {
+   "args": {
+    "items": "4.1.0",
+    "project": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_add_relationships": {
    "args": {
     "items": "1.0.0",
@@ -75,6 +82,20 @@
    },
    "since": "1.0.0"
   },
+  "p6_create_resource": {
+   "args": {
+    "calendar": "4.1.0",
+    "default_units_per_hour": "4.1.0",
+    "max_units_per_hour": "4.1.0",
+    "name": "4.1.0",
+    "parent": "4.1.0",
+    "price_per_unit": "4.1.0",
+    "resource_id": "4.1.0",
+    "resource_type": "4.1.0",
+    "role": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_critical_path": {
    "args": {
     "detail": "3.4.0",
@@ -108,6 +129,14 @@
     "task_code": "1.0.0"
    },
    "since": "1.0.0"
+  },
+  "p6_delete_assignments": {
+   "args": {
+    "allow_actuals": "4.1.0",
+    "items": "4.1.0",
+    "project": "4.1.0"
+   },
+   "since": "4.1.0"
   },
   "p6_delete_project": {
    "args": {

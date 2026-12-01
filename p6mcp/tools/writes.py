@@ -7,14 +7,15 @@ from typing import Mapping, Optional
 
 from p6mcp.core.constants import ACT_LINKS_CAP, STATUS_NAMES, TYPE_NAMES
 from p6mcp.registry import (
-    ActEdits, ActivityId, AsgEdits, LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities,
-    ProjectId, _tool, UdfEdits,
+    ActEdits, ActivityId, AsgEdits, AsgNews, AsgRefs, LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities,
+    ProjectId, ResourceType, _tool, UdfEdits,
 )
-from p6mcp.core.db import _alive, _cols, _connect, _project_id, _task
+from p6mcp.core.db import _alive, _cols, _connect, _now_str, _project_id, _task
 from p6mcp.core.props import _sched_options
 from p6mcp.core.read import _act_details, _rel_row_fn, _rel_sql
 from p6mcp.core.writes import (
-    _act_add_batch, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_update, _batch, _batch_commit,
+    _act_add_batch, _act_delete_rows, ACT_SNAPSHOT, _act_update, _asg_add, _asg_delete, ASG_SWAP_KEYS, _asg_swap,
+    _asg_update, _batch, _batch_commit, _rsrc_create,
     _commit, _items_arg, _link_batch, MAX_BATCH, NEW_DATES_NOTE, _rel_add, _rel_delete, _rel_update,
     _side_effects, _sum_plan, _summaries_stale, _udf_next, _udf_set, _write_session,
 )
@@ -112,24 +113,25 @@ def p6_add_activities(project: ProjectId, items: NewActivities, confirm: bool = 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
 def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = False) -> dict:
-    """Set the units of resource assignments in one transaction (all or nothing), as P6 recalculates them. Item:
-    {taskrsrc_id (p6_get_activity assignments), or task_code with resource (Resource ID) or role, then
-    budgeted_units, actual_units, remaining_units, at_completion_units (= actual + remaining: sets remaining; not
-    with remaining_units)}. Actual units need a started activity, a completed one keeps 0 remaining; a not
-    started activity whose project links budget and at completion keeps them equal; costs = units x price/unit
-    when linked to units; units/time follow (durations never change); the activity's unit totals follow; dates
-    are not affected. items: one report per item (assignment before / after, or the error). One edit log entry
-    per assignment. summaries_stale {stale, tables {table: rows left out of date}, refreshed, advice}: P6's
-    summary tables are never written (run Summarize in P6)."""
+    """Set the units of resource assignments, or swap their resource or role, in one transaction (all or nothing),
+    as P6 recalculates them. Item: {taskrsrc_id (p6_get_activity assignments), or task_code with resource
+    (Resource ID) or role, then budgeted_units, actual_units, remaining_units, at_completion_units (= actual +
+    remaining), or new_resource / new_role}. Units: Fixed Duration activities only; actual units need a started
+    activity; costs = units x the current price when linked; units/time follow. Swap (not started activities):
+    units/time reset to the new resource's default; units follow the duration, or on Fixed Units the units stay
+    and the duration follows (F9 in P6). One edit log entry per assignment. summaries_stale: P6's summary tables
+    are never written (run Summarize in P6)."""
     items = _items_arg(items)
     with _write_session(confirm) as (con, backup):
         _project_id(con, project)
         keys: list[tuple] = []
+        now = _now_str(con)
 
         def apply_one(i: int, it) -> dict:
             if not isinstance(it, Mapping):
                 raise ValueError(_t("an item must be an object"))
-            x = _asg_update(con, project, it)
+            x = _asg_swap(con, project, it, now) if any(it.get(k) for k in ASG_SWAP_KEYS) else \
+                _asg_update(con, project, it)
             keys.append(x["_sum"])
             return x
 
@@ -140,6 +142,77 @@ def p6_update_assignments(project: ProjectId, items: AsgEdits, confirm: bool = F
         res = _batch_commit(con, b, confirm, _t("Update units of {n} assignment(s)", n=len(items)), backup,
                             tail=_sum_plan(sums))
         res["summaries_stale"] = sums
+        return res
+
+
+def _asg_batch(project: str, items, confirm: bool, one, head: str) -> dict:
+    """Shared body of the add and delete assignment tools: a _batch with the summary tables reported stale."""
+    items = _items_arg(items)
+    with _write_session(confirm) as (con, backup):
+        _project_id(con, project)
+        keys: list[tuple] = []
+        now = _now_str(con)
+
+        def apply_one(i: int, it) -> dict:
+            x = one(con, it, now)
+            keys.append(x["_sum"])
+            return x
+
+        b = _batch(con, items, apply_one)
+        for rep, it in zip(b["items"], items, strict=False):
+            rep["item"] = it
+        sums = _summaries_stale(con, keys)
+        res = _batch_commit(con, b, confirm, head, backup, tail=_sum_plan(sums))
+        res["summaries_stale"] = sums
+        return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_add_assignments(project: ProjectId, items: AsgNews, confirm: bool = False) -> dict:
+    """Assign resources or roles to activities in one transaction (all or nothing), as P6's Resources tab does.
+    Item: {task_code, resource (Resource ID) and/or role (Role ID)}. Units = the resource's default units/time x
+    the activity's durations (on a started activity, actual = budget - remaining), the resource's primary role
+    and current price; the activity's duration never changes; the first resource becomes the primary resource;
+    costs of the activity's other assignments are recalculated at the current price, as P6 does. Completed
+    activities and milestones are refused. items: one report per item (taskrsrc_id of the new assignment).
+    summaries_stale: P6's summary tables are never written (run Summarize in P6)."""
+    return _asg_batch(project, items, confirm, lambda con, it, now: _asg_add(con, project, it, now),
+                      _t("Add {n} assignment(s)", n=len(items) if isinstance(items, (list, tuple)) else 0))
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+def p6_delete_assignments(project: ProjectId, items: AsgRefs, allow_actuals: bool = False,
+                          confirm: bool = False) -> dict:
+    """Remove resource or role assignments in one transaction (all or nothing), as P6 does. Item: {taskrsrc_id
+    (p6_get_activity assignments), or task_code with resource and/or role}. The activity's duration never changes;
+    its unit totals drop; it loses its primary resource when that resource leaves; the other assignments' costs
+    are recalculated at the current price. An assignment with actual units is refused unless allow_actuals=True
+    (P6 warns that the actuals are lost). Hard delete, with its UDF values and cost, hour and code rows.
+    summaries_stale: P6's summary tables are never written (run Summarize in P6)."""
+    return _asg_batch(project, items, confirm, lambda con, it, now: _asg_delete(con, project, it, allow_actuals, now),
+                      _t("Delete {n} assignment(s)", n=len(items) if isinstance(items, (list, tuple)) else 0))
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_create_resource(resource_id: str, name: str, resource_type: ResourceType = "labor", parent: Optional[str] = None,
+                       calendar: Optional[str] = None, price_per_unit: Optional[float] = None,
+                       max_units_per_hour: float = 1.0, default_units_per_hour: float = 1.0, role: Optional[str] = None,
+                       confirm: bool = False) -> dict:
+    """Create a resource (P6 Enterprise > Resources > Add), global to every project: resource_id (Resource ID),
+    name, resource_type labor / nonlabor / material, parent (a Resource ID; default the top level), calendar (a
+    global or resource calendar name; default the parent's, else the default calendar), price_per_unit and
+    max_units_per_hour (one price row from 1 January of this year, as P6), default_units_per_hour (units/time of
+    new assignments), role (primary Role ID). Then p6_add_assignments can assign it."""
+    with _write_session(confirm) as (con, backup):
+        row, rate, plan = _rsrc_create(con, resource_id, name, resource_type, parent, calendar, price_per_unit,
+                                       max_units_per_hour, default_units_per_hour, role, _now_str(con))
+        if backup:
+            plan.append(_t("Backup: {path}", path=backup))
+        res = _commit(con, plan, confirm, log=[{"operation": "create_resource", "table": "RSRC",
+                                                "keys": {"rsrc_id": row["rsrc_id"], "resource": row["rsrc_short_name"]},
+                                                "before": None, "after": {"resource": row, "rate": rate},
+                                                "summary": plan[0]}])
+        res["resource"] = {"resource_id": row["rsrc_short_name"], "rsrc_id": row["rsrc_id"], "type": resource_type}
         return res
 
 

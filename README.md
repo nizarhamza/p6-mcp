@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-73 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 22 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+76 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 25 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -312,7 +312,10 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_update_activities` | Edits one or many activities in one all-or-nothing change: name, durations, constraint, actual dates, physical % complete (a progress update) | Write |  |  |
 | `p6_import_progress` | Progress update from a CSV or Excel file (actual dates, remaining duration, physical %), columns matched automatically or mapped, the mapping remembered per project | Write |  |  |
 | `p6_add_activities` | Creates activities with their relationships in one all-or-nothing change (F9 afterwards) | Write |  |  |
-| `p6_update_assignments` | Sets budgeted, actual or remaining units of one or many resource assignments in one all-or-nothing change | Write |  |  |
+| `p6_update_assignments` | Sets budgeted, actual or remaining units of resource assignments, or swaps their resource or role, in one all-or-nothing change | Write |  |  |
+| `p6_add_assignments` | Assigns resources or roles to activities in one change, with P6's units, prices and primary resource | Write |  |  |
+| `p6_delete_assignments` | Removes resource or role assignments in one change, as P6 does | Write |  |  |
+| `p6_create_resource` | Creates a resource (labor, nonlabor or material) with its calendar and price | Write |  |  |
 | `p6_update_udfs` | Sets or clears one or many activity UDF values in one change | Write |  |  |
 | `p6_update_activity_codes` | Assigns, replaces or clears activity code values of many activities in one change | Write |  |  |
 | `p6_move_activities` | Moves activities to another WBS of their project in one change | Write |  |  |
@@ -700,7 +703,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-73 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+76 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**

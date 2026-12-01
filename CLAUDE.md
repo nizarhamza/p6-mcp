@@ -15,7 +15,7 @@ stay outside this repository.
 
 ## Layout
 
-- The server (73 tools; the former single-file `p6_mcp_server.py`, then `p6mcp/server.py`, split into modules in
+- The server (76 tools; the former single-file `p6_mcp_server.py`, then `p6mcp/server.py`, split into modules in
   3.5.0 without a change in behaviour). Entry point `python -m p6mcp` (`p6mcp/__main__.py`).
   - `p6mcp/server.py`: the facade. It imports the modules below (a tool module registers its tools when imported,
     so the import order is the tool list order), re-exports every name they define (the tests, `remote/server.py`,
@@ -789,6 +789,34 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
   check 2026-12-01 on a copy of the private test database: a project of about
   3,000 activities copied in 1.1 s; activities, links, assignments and codes equal to the project's, cpm_validate
   100 % on the copy, no new orphan, no duplicate guid. Tests: tests/test_baselines.py.
+- **Assignments added, deleted, swapped; new resources** (`p6_add_assignments`, `p6_delete_assignments`,
+  `p6_update_assignments` new_resource / new_role, `p6_create_resource`; 4.1.0, plan F4; core/writes.py `_asg_add`,
+  `_asg_delete`, `_asg_swap`, `_rsrc_create`, tools through `tools.writes._asg_batch` = `_batch` + `_batch_commit` +
+  `_summaries_stale`). Measured against P6 25.12 in three sample rounds (2026-12-01, on a copy of the private test
+  database; the owner's P6 schedules automatically, so dates it moved after a duration change are not mimicked). Add:
+  units/time = RSRC.def_qty_per_hr (1 for a role alone), target / remain units = rate x TASK target / remain duration
+  hours, actual = budget - remaining on a started activity when RSRC.auto_compute_act_flag is Y (act_start_date of
+  the activity), role_id = the role given else RSRC.role_id, `ASG_DEFAULTS` (skill_level 3, rollup_dates_flag Y,
+  ts_pend_act_end_flag N, rate_type COST_PER_QTY), cost_qty_link_flag = RSRC.def_cost_qty_link_flag, source ST_Rsrc
+  (ST_Role for a role alone), dates copied from TASK (rem_late_* from TASK.rem_late_* else late_*), guid new;
+  costs = units x `_asg_price` (0 without a price); TASK `<target|remain|act>_<work|equip>_qty` and
+  act_this_per_* through `_task_units` (material not rolled up); the first resource becomes TASK.rsrc_id; the
+  duration never changes; completed activities and milestones refused. Delete: refused with actual units unless
+  allow_actuals (P6 warns), UDFVALUE / TRSRCFIN / RSRCHOUR / ASGNMNTACAT rows first, TASK totals down, TASK.rsrc_id
+  cleared when that resource leaves (P6 picks no other). Swap (not started activities only): units/time reset to
+  the new resource's default, cost_per_qty = its price, role kept; Fixed Duration types recompute the units
+  (rate x duration); `FIXED_UNITS_TYPES` keep the units and set TASK target and remain duration = the longest
+  assignment (units / units per hour), the project stale; `FIXED_RATE_TYPES` only at the same units/time; the
+  primary resource follows. Every add, delete and swap ends with `_asg_reprice`: P6 recalculates the costs of every
+  linked assignment of the activity at the current price, leaving TASKRSRC.cost_per_qty as stored. `_asg_price`
+  (also used by `_asg_update`): the RSRCRATE row in force at the assignment's start (latest start_date not after
+  it, else the first) for ST_Rsrc, ROLERATE for a role priced by role, else the stored cost_per_qty. `_row_get`
+  reads a sqlite3.Row case-insensitively (P6 declares upper-case column names: `k in row.keys()` is wrong).
+  `_rsrc_create`: RSRC under the parent (else top level), the parent's calendar unless one is named (else the
+  default calendar), rsrc_seq_num 0, def_qty_per_hr, cost_qty_type QT_Hour, flags as P6 (active, auto compute
+  actuals and cost link Y, overtime and timesheet N), base currency, `RSRC_TYPES` (nonlabor = RT_Equip); one
+  RSRCRATE row (price, max units/time, start 1 January of this year as P6); Resource ID unique (case ignored) and
+  within PREFER.rsrc_short_len. Tests: tests/test_assignments_add_delete.py.
 - **EPS**: an EPS node is a `PROJECT` row with `project_flag='N'` plus one `PROJWBS` row with `proj_node_flag='Y'`; a project's node `parent_wbs_id` points to its EPS node. Baselines are `PROJECT` rows with `orig_proj_id` set; `p6_list_projects` hides both by default.
 - **PROJPROP writes** (`p6_set_schedule_options`, import): `_p6_tree(text, strict=True)` (a repeated key in a node raises) and `_p6_dump` round-trip the stored text byte for byte (node `num` kept); `_set_props(con, pid, prop, values, lpl, now)` keeps key order, unknown keys and nodes, appends new keys in spec order, keeps a BLOB row a BLOB (new rows are TEXT, as P6 writes them), writes nothing when the text is unchanged, and restores a soft-deleted row. `SCHED_SPEC` / `CHECK_SPEC` (`PROP_SPEC`) give kind and P6 default per key in P6's order; `_norm_opt` validates and formats (flag Y/N, int, `float` as repr: 25.0, `num` int when whole, allowed-value tuples; `lenient` keeps an unknown XER token with a warning). The key activity is a task_id (`_key_task` from an Activity ID, `_xer_sched_values` maps the XER id, -99 + warning when unmatched). Level priority list: `(0||field(sort_type|ASC)())` children of LevelPriorityList, shown as 'field:ORDER' (`_lpl_of`, `_lpl_text`, `_xer_lpl` for the XER 'field,ASC_BY_FIELD/ASC'). `_sched_diff` compares the level priority list when both sides read, and an XER key activity id the XER does not contain equals none. The enum tokens rcal_ProjDefault and SD_None are not confirmed by a P6 export yet.
 - **XER detail tables** (3.4.0): `XerTable` adds notebooks (TASKMEMO, topics MEMOTYPE), steps (TASKPROC), expenses (PROJCOST, categories COSTTYPE), roles (ROLES, ROLERATE; `role_id` of TASKRSRC and RSRC is now mapped, not cleared) and risks (RISKTYPE, PROJRISK, TASKRISK). Order: the 17 tables of the reference XERs keep P6's order, the new ones are placed by P6's rule (dependency level, then name) and are not confirmed by a P6 export (none of the reference XERs holds them; Oracle's XER data map is alphabetical and spells the risks table PRORISK, read as PROJRISK through `XER_ALIASES` in `_xer_read_meta`). Export: topics, categories, roles (assignment and resource roles plus parents), role prices and risk types (plus parents) limited to what the project uses; risk owners join the RSRC set; UDF values of steps, expenses and risks follow (`UDF_FK_TABLES`). Import: `XER_DETAIL_TABLES` go through `imp.can(t)` (table and NEXTKEY counter present, else one warning and the rows skipped; the pre-flight warns `tables_not_in_database`); globals through `match_global` (`XER_MATCH`; `XER_MATCH_PARENT` maps the parent first, so ROLES match by Role ID under the same parent and RISKTYPE by name under the same parent; `_preview_matches` gives the same answer to the pre-flight preview), role prices only for new roles (`kept_existing` otherwise, as RSRCRATE); PROJRISK, TASKMEMO, TASKPROC, PROJCOST through `imp.children` (update: matched on `XER_CHILD_KEYS` after id mapping, each database row once, lowest id first; rows missing an id of `XER_CHILD_NEEDS` are `skipped_unmapped`), TASKRISK through `_upsert`, all before UDFVALUE. Memo columns (`XER_MEMO_COLS`) are written to a BLOB column as P6 stores them (`_memo_blob`: UTF-8 BOM, text, NUL). Update mode never deletes these rows (`missing_from_xer` / `remove_missing` unchanged). The pre-flight info `activity_details_unmapped` lists notebooks, steps, expenses and risk links of an activity, topic or risk not in the file. XER-only mode loads them as any table; the EPPM SQL pull also copies TASKPROC, COSTTYPE, PROJCOST and ROLERATE (optional tables). Tests: tests/test_xer_tables.py (fixture rows in make_db.py). Real-data check 2026-11-27 on a copy of the test database: the 4 projects owning its 19 notebooks, 73 steps and 21 expenses exported, imported as new projects and then updated from the same file gave identical rows after mapping (notebook BLOBs byte for byte, the one TEXT notebook now a BLOB).
