@@ -7,6 +7,17 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Steps, notebooks and expenses writes (plan F7): `p6_update_steps`, `p6_update_notebooks` and
+  `p6_update_expenses` add, change or delete activity steps (name, weight, % complete, completed, description),
+  notebook topics (written from plain text, replaced, appended to or deleted) and expenses (category, cost account,
+  budgeted units, price and cost, actual and remaining cost, unit, accrual, auto compute actuals, vendor, PO number,
+  description), all or nothing, with items or `where=`, `exclude=` and `set=` as the other batch tools. They follow
+  what P6 25.12 wrote on a sample: steps numbered by 100, hard deletes, the notebook and description HTML of P6's
+  editor, and with the project option "Activity percent complete based on activity steps" the activity's physical %
+  = sum(weight x step %) / sum(weight). Remaining cost when not given follows the budget on a not started activity;
+  on a started one a budget change leaves it and an actual cost comes out of the at completion cost (or adds to it
+  with the project option "Add Actual to Remaining"). Replaying the sample gave P6's rows apart from ids and stamps.
+  80 tools.
 - Calendar edits (plan F6): `p6_update_calendar` changes one calendar, as P6's Enterprise > Calendars > Modify:
   holidays (dates or ranges), work day exceptions with their shifts, exceptions removed (back to the work week), the
   shifts of each weekday, hours per day, week, month and year (never recomputed unless asked:
@@ -16,7 +27,7 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   that use the calendar (activities, project calendar, resource assignments) and the calendars based on it, and those
   projects are stale (F9). The calendar data is written as P6 25.12 saves an edited calendar: replaying a P6 sample
   (a holiday added, a working Saturday, a holiday removed, Friday's hours changed, 7.5 hours per day) gave the same
-  bytes as P6. 77 tools.
+  bytes as P6.
 - Bulk edits by filter (plan F5): `p6_update_activities`, `p6_update_activity_codes`, `p6_move_activities`,
   `p6_update_udfs`, `p6_update_assignments`, `p6_add_assignments` and `p6_delete_assignments` take `where=` (the
   filters of `p6_query_activities`), `exclude=` (Activity IDs) and `set=` (the item keys without task_code) instead

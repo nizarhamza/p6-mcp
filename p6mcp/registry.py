@@ -949,6 +949,76 @@ WorkWeek = Annotated[dict[Weekday, list[str]], Field(
 HoursPer = Annotated[float, Field(gt=0, description="Hours per period.")]
 
 
+# ----------------------------------------------------------------- steps, notebooks and expenses (4.1.0, plan F7)
+
+class StepSet(TypedDict, total=False):
+    """A step: step (its name; the new name for add) or proc_id, action add / update (default) / delete, new_name,
+    weight, pct_complete (0 to 100), completed, description (plain text)."""
+    step: str
+    proc_id: int
+    action: Literal["add", "update", "delete"]
+    new_name: str
+    weight: float
+    pct_complete: float
+    completed: bool
+    description: Optional[str]
+
+
+class StepEdit(StepSet, total=False):
+    """A step of one activity (task_code)."""
+    task_code: str
+
+
+StepEdits = Annotated[list[StepEdit], Field(min_length=1, description="Steps to add, change or delete.")]
+
+
+class NoteSet(TypedDict, total=False):
+    """A notebook topic: topic (its name), text (plain text: blank lines split paragraphs), action set (default:
+    write or replace) / append / delete."""
+    topic: str
+    text: str
+    action: Literal["set", "append", "delete"]
+
+
+class NoteEdit(NoteSet, total=False):
+    """A notebook topic of one activity (task_code)."""
+    task_code: str
+
+
+NoteEdits = Annotated[list[NoteEdit], Field(min_length=1, description="Notebook topics to write, append or delete.")]
+
+
+class ExpenseSet(TypedDict, total=False):
+    """An expense: expense (its name; the new name for add) or cost_item_id, action add / update (default) / delete,
+    new_name, category (cost type), cost_account, budgeted_units, price_per_unit, budgeted_cost, actual_cost,
+    remaining_cost, unit, accrual start / end / uniform, auto_compute_actuals, vendor, po_number, description."""
+    expense: str
+    cost_item_id: int
+    action: Literal["add", "update", "delete"]
+    new_name: str
+    category: Optional[str]
+    cost_account: Optional[str]
+    budgeted_units: float
+    price_per_unit: float
+    budgeted_cost: float
+    actual_cost: float
+    remaining_cost: float
+    unit: Optional[str]
+    accrual: Literal["start", "end", "uniform"]
+    auto_compute_actuals: bool
+    vendor: Optional[str]
+    po_number: Optional[str]
+    description: Optional[str]
+
+
+class ExpenseEdit(ExpenseSet, total=False):
+    """An expense of one activity (task_code)."""
+    task_code: str
+
+
+ExpenseEdits = Annotated[list[ExpenseEdit], Field(min_length=1, description="Expenses to add, change or delete.")]
+
+
 # ----------------------------------------------------------------- activity code values and WBS moves
 
 class _CodeEditKeys(TypedDict):

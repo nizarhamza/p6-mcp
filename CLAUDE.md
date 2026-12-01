@@ -817,6 +817,18 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
   actuals and cost link Y, overtime and timesheet N), base currency, `RSRC_TYPES` (nonlabor = RT_Equip); one
   RSRCRATE row (price, max units/time, start 1 January of this year as P6); Resource ID unique (case ignored) and
   within PREFER.rsrc_short_len. Tests: tests/test_assignments_add_delete.py.
+- **Steps, notebooks and expenses writes** (4.1.0, plan F7): `p6_update_steps`, `p6_update_notebooks`,
+  `p6_update_expenses` (tools/writes.py, shared body `_detail_batch`) on `core/details.py` (`_step_set`, `_note_set`,
+  `_expense_set`: one item each, `action` add / update / delete, or set / append / delete for notebooks; registry
+  `StepEdit`/`StepSet`, `NoteEdit`/`NoteSet`, `ExpenseEdit`/`ExpenseSet`). P6 25.12 behaviour copied (private sample):
+  TASKPROC seq_num max + 100 (0 for the first), weight default 1, Completed = 100 % and flag Y; notebook and
+  description text is `_html_doc(text)` (BOM, MSHTML header, CRLF; one paragraph bare in BODY, several as <P>, line
+  breaks <BR>); deletes are hard deletes (P6's triggers log REFRDEL); `_steps_physical` rewrites TASK.phys_complete_pct
+  = sum(weight x %) / sum(weight) of the touched activities when PROJECT.step_complete_flag = 'Y'. Expenses: two of
+  units / price / cost give the third, auto_compute_act_flag 'N', accrual CL_Uniform; remaining cost when not given:
+  budget - actual on a not started activity, else unchanged by a budget change and at completion - actual on an
+  actual change (unchanged with PROJECT.add_act_remain_flag 'Y'); summaries reported stale. Nothing is marked stale
+  (no date moves). Tests: tests/test_activity_details_edit.py.
 - **Calendar edits** (4.1.0, plan F6): `p6_update_calendar` (tools/writes.py) on `core/calendar_edit.py`.
   `_cal_target(con, calendar, project)` resolves a name or clndr_id (the project's own calendar wins; a repeated
   name refuses), `_cal_users(con, clndr_id)` lists what uses it directly or through calendars based on it (projects
