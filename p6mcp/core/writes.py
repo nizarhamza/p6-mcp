@@ -23,14 +23,14 @@ from p6mcp.registry import (
     WbsMove,
 )
 from p6mcp.core.db import (
-    _alive, _backup, _cols, _connect, _days, _db_dt, _dict, _fmt_dt, _guard_write, _ids_sql, _insert, _next_key,
+    _act_from, _alive, _backup, _cols, _connect, _days, _db_dt, _dict, _fmt_dt, _guard_write, _ids_sql, _insert, _next_key,
     _next_keys, _now_str, _num, _parse_dt, _prefer, _project_id, _stamp_cols, _task, _update, _write_refusal,
 )
 from p6mcp.core.props import _blob_text, _lag_hpd, _lag_info, _p6_dump, _p6_tree
 from p6mcp.core.calendar import _calendars, _resolve_dt
 from p6mcp.core.editlog import _caller_tool, _log_ts, _log_write
 from p6mcp.core.wbs_codes import _code_tree, _code_type, _eps_nodes, _guid, _name_sep, _wbs_tree
-from p6mcp.core.read import _lag_arg, _rel_code, _udf_out, _udf_type
+from p6mcp.core.read import ACT_WHERE_KEYS, _act_where, _lag_arg, _rel_code, _udf_out, _udf_type
 from p6mcp.messages import _join, _t
 from p6mcp.deprecations import rename_item
 
@@ -2510,3 +2510,90 @@ def _rsrc_create(con, resource_id: str, name: str, resource_type: str, parent: O
     if ro is not None:
         plan.append(_t("Primary role: {role}", role=ro["role_short_name"]))
     return row, rate, plan
+
+
+# ----------------------------------------------------------------- bulk edits by filter (plan 4.0 F5)
+
+WHERE_SAMPLE = 20  # activities listed by name in the filter report (the plan lists every one)
+
+
+def _where_items(con, project: str, items: Any, where: Any, exclude: Any, values: Any,
+                 keys: Iterable[str]) -> tuple[list, Optional[dict]]:
+    """The items of a batch edit tool: items as given, or one item {task_code, **set} per activity that where= (the
+    p6_query_activities filters) matches, exclude= (Activity IDs) left out, at most MAX_BATCH. Returns (items,
+    filter report {matched, excluded, to_change, sample, exclude_not_matched, code_filter, udf_filter} or None)."""
+    if where is None and values is None and not exclude:
+        if items is None:
+            raise ValueError(_t("Give items, or where= (the activities) with set= (the values)."))
+        return _items_arg(items), None
+    if items is not None:
+        raise ValueError(_t("Give items, or where= with set=, not both."))
+    if not isinstance(where, Mapping) or not where:
+        raise ValueError(_t("where= needs at least one filter of {keys}", keys=list(ACT_WHERE_KEYS)))
+    bad = sorted(k for k in where if k not in ACT_WHERE_KEYS)
+    if bad:
+        raise ValueError(_t("where= takes {allowed}, not {bad}", allowed=list(ACT_WHERE_KEYS), bad=bad))
+    keys = sorted(keys)
+    if not isinstance(values, Mapping) or not values:
+        raise ValueError(_t("set= (the values for every matched activity) is required with where=: {keys}", keys=keys))
+    bad = sorted(k for k in values if k not in keys)
+    if bad:
+        raise ValueError(_t("set= takes {allowed}, not {bad} (per-activity values go in items)", allowed=keys, bad=bad))
+    if exclude is not None and (not isinstance(exclude, (list, tuple)) or not all(isinstance(x, str) for x in exclude)):
+        raise ValueError(_t("exclude= takes a list of Activity IDs"))
+    pid = _project_id(con, project)
+    flt, args, info = _act_where(con, pid, **dict(where))
+    rows = [(r["task_code"], r["task_name"]) for r in con.execute(_act_from(con) + flt + " ORDER BY t.task_code, t.task_id",
+                                                                  [pid, *args])]
+    ex = {str(x) for x in exclude or ()}
+    chosen = [r for r in rows if r[0] not in ex]
+    report = {"matched": len(rows), "excluded": len(rows) - len(chosen), "to_change": len(chosen),
+              "sample": [f"{c} - {n}" for c, n in chosen[:WHERE_SAMPLE]], **info}
+    missing = sorted(ex - {r[0] for r in rows})
+    if missing:
+        report["exclude_not_matched"] = missing
+    if not chosen:
+        raise ValueError(_t("No activity of {project} matches where={where} (after exclude=).", project=project,
+                            where=dict(where)))
+    if len(chosen) > MAX_BATCH:
+        raise ValueError(_t("where= matches {n} activities of {project}: at most {max} per call. Narrow the filter or "
+                            "split it (exclude=, start_after, code_prefix...).", n=len(chosen), project=project,
+                            max=MAX_BATCH))
+    return [{"task_code": c, **dict(values)} for c, _ in chosen], report
+
+
+def _where_head(head: str, report: Optional[dict]) -> str:
+    """The plan's first line, with the filter's counts when where= chose the activities."""
+    if not report:
+        return head
+    return _join(" ", [head, _t("(where=: {matched} activities matched, {excluded} excluded)",
+                                matched=report["matched"], excluded=report["excluded"])])
+
+
+def _skip(code: str, reason: str, sum_key: tuple = (None, None, None)) -> dict:
+    """A batch item left alone by a filtered call (reported, nothing written)."""
+    return {"plan": _t("{code}: skipped ({reason})", code=code, reason=reason), "log": [], "projects": [],
+            "skipped": reason, "_sum": sum_key}
+
+
+def _asg_skip(con, project: str, it: Mapping, mode: str) -> Optional[str]:
+    """Why a where= item of an assignment tool is left alone, None to apply it. add: completed activities,
+    milestones and activities that already have that resource (and role); delete / update: activities without a
+    matching assignment (several matches still refuse, as with items)."""
+    t = _task(con, project, it["task_code"])
+    if mode == "add":
+        if t["status_code"] == "TK_Complete":
+            return _t("completed")
+        if t["task_type"] in ("TT_Mile", "TT_FinMile"):
+            return _t("milestone")
+    al = functools.partial(_alive, con)
+    has_role = bool(_cols(con, "ROLES")) and "role_id" in _cols(con, "TASKRSRC")
+    rows = con.execute("SELECT r.rsrc_short_name, " + ("ro.role_short_name" if has_role else "NULL")
+                       + " FROM TASKRSRC a LEFT JOIN RSRC r ON r.rsrc_id = a.rsrc_id" + al("RSRC", "r")
+                       + (" LEFT JOIN ROLES ro ON ro.role_id = a.role_id" + al("ROLES", "ro") if has_role else "")
+                       + " WHERE a.task_id = ?" + al("TASKRSRC", "a"), (t["task_id"],)).fetchall()
+    want = [(i, str(it[k]).casefold()) for i, k in ((0, "resource"), (1, "role")) if it.get(k)]
+    hits = [r for r in rows if all((r[i] or "").casefold() == v for i, v in want)]
+    if mode == "add":
+        return _t("already assigned") if hits and it.get("resource") else None
+    return None if hits else _t("no matching assignment")

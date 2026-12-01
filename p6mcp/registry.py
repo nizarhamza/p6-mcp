@@ -853,6 +853,73 @@ AsgRefs = Annotated[list[AsgRef], Field(min_length=1, description="Assignments t
 ResourceType = Literal["labor", "nonlabor", "material"]
 
 
+# ----------------------------------------------------------------- bulk edits by filter (where=, exclude=, set=)
+
+class ActWhere(TypedDict, total=False):
+    """Activities to change: the filters of p6_query_activities, all to hold."""
+    name_contains: str
+    code_prefix: str
+    wbs_name_contains: str
+    status: Status
+    max_total_float_days: float
+    start_after: DateStr
+    finish_before: DateStr
+    code_type: str
+    code_value: str
+    include_child_codes: bool
+    udf_filter: UdfFilters
+
+
+ExcludeCodes = Annotated[list[str], Field(description="Activity IDs the filter matches that must not change.")]
+
+
+class ActSet(TypedDict, total=False):
+    """Values for every matched activity (names and actual dates are per activity: use items)."""
+    original_days: float
+    remaining_days: float
+    constraint: CstrName
+    constraint_date: str
+    physical_pct: float
+    allow_after_data_date: bool
+
+
+class CodeSet(TypedDict, total=False):
+    """The code value to assign (code_value) or remove (clear=True) on every matched activity."""
+    code_type: str
+    code_value: str
+    clear: bool
+
+
+class WbsSet(TypedDict):
+    """The WBS every matched activity moves to."""
+    wbs: str
+
+
+class UdfSet(TypedDict, total=False):
+    """The UDF value to set (value) or remove (clear=True) on every matched activity."""
+    udf: str
+    value: Union[str, float]
+    clear: bool
+
+
+class AsgSet(TypedDict, total=False):
+    """The assignment of each matched activity (resource and/or role) and the units or new resource / role to set."""
+    resource: str
+    role: str
+    budgeted_units: float
+    actual_units: float
+    remaining_units: float
+    at_completion_units: float
+    new_resource: str
+    new_role: str
+
+
+class AsgPick(TypedDict, total=False):
+    """A resource (Resource ID) and/or role (Role ID)."""
+    resource: str
+    role: str
+
+
 # ----------------------------------------------------------------- activity code values and WBS moves
 
 class _CodeEditKeys(TypedDict):

@@ -10,11 +10,11 @@ import re
 import sqlite3
 from typing import Any, Callable, Mapping, Optional, Sequence, get_args
 
-from p6mcp.core.constants import ACT_LINKS_CAP, HPD_SQL, REL_TYPES, REL_TYPES_REV, UDF_KINDS, UDF_VALUE
+from p6mcp.core.constants import ACT_LINKS_CAP, HPD_SQL, REL_TYPES, REL_TYPES_REV, STATUSES, UDF_KINDS, UDF_VALUE
 from p6mcp.registry import CpMode, UdfOp
-from p6mcp.core.db import _alive, _cols, _days, _fmt_dt, _ids_sql, _num, _page, _parse_dt
+from p6mcp.core.db import _alive, _bound, _cols, _days, _fmt_dt, _ids_sql, _name_arg, _num, _page, _parse_dt
 from p6mcp.core.props import _blob_text, _lag_hpd, _lag_rule
-from p6mcp.core.wbs_codes import _name_sep
+from p6mcp.core.wbs_codes import _code_filter, _name_sep
 from p6mcp.messages import _t
 
 
@@ -408,3 +408,45 @@ def _lag_arg(v: Any) -> float:
     if f is None:
         raise ValueError(_t("lag_days must be a number"))
     return f
+
+
+# ----------------------------------------------------------------- activity filter (p6_query_activities, where=)
+
+ACT_WHERE_KEYS = ("name_contains", "code_prefix", "wbs_name_contains", "status", "max_total_float_days", "start_after",
+                  "finish_before", "code_type", "code_value", "include_child_codes", "udf_filter")
+
+
+def _act_where(con, pid: int, name_contains: Optional[str] = None, code_prefix: Optional[str] = None,
+               wbs_name_contains: Optional[str] = None, status: Optional[str] = None,
+               max_total_float_days: Optional[float] = None, start_after: Optional[str] = None,
+               finish_before: Optional[str] = None, code_type: Optional[str] = None, code_value: Optional[str] = None,
+               include_child_codes: bool = True, udf_filter: Any = None) -> tuple[str, list, dict]:
+    """The activity filters of p6_query_activities (also the where= of the batch edit tools) on _act_from(con):
+    (SQL to append, its arguments after pid, info {code_filter, udf_filter} when used)."""
+    status = _name_arg("status", status, STATUSES)
+    cflt, cargs, cinfo = _code_filter(con, pid, code_type, code_value, include_child_codes)
+    uflt, uargs, uinfo = _udf_filter(con, udf_filter)
+    q, args = cflt + uflt, [*cargs, *uargs]
+    if name_contains:
+        q += " AND t.task_name LIKE ?"
+        args.append(f"%{name_contains}%")
+    if code_prefix:
+        q += " AND t.task_code LIKE ?"
+        args.append(f"{code_prefix}%")
+    if wbs_name_contains:
+        q += " AND w.wbs_name LIKE ?"
+        args.append(f"%{wbs_name_contains}%")
+    if status:
+        q += " AND t.status_code = ?"
+        args.append(STATUSES[status])
+    if max_total_float_days is not None:
+        q += f" AND t.total_float_hr_cnt <= ? * {HPD_SQL}"
+        args.append(max_total_float_days)
+    if start_after:
+        q += " AND COALESCE(t.act_start_date, t.early_start_date) >= ?"
+        args.append(_bound(start_after, "start_after", end=False))
+    if finish_before:
+        q += " AND COALESCE(t.act_end_date, t.early_end_date) <= ?"
+        args.append(_bound(finish_before, "finish_before", end=True))
+    info = {k: v for k, v in (("code_filter", cinfo), ("udf_filter", uinfo)) if v}
+    return q, args, info
