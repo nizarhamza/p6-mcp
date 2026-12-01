@@ -7,6 +7,16 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Calendar edits (plan F6): `p6_update_calendar` changes one calendar, as P6's Enterprise > Calendars > Modify:
+  holidays (dates or ranges), work day exceptions with their shifts, exceptions removed (back to the work week), the
+  shifts of each weekday, hours per day, week, month and year (never recomputed unless asked:
+  `hours_from_work_week` sets hours per day and per week from the work week), and `copy_holidays_from` another
+  calendar for a range of years (the fix for `p6_calendar_check` holiday_not_in_project and
+  project_holiday_worked). A global or resource calendar needs `allow_shared=True`; the result lists the projects
+  that use the calendar (activities, project calendar, resource assignments) and the calendars based on it, and those
+  projects are stale (F9). The calendar data is written as P6 25.12 saves an edited calendar: replaying a P6 sample
+  (a holiday added, a working Saturday, a holiday removed, Friday's hours changed, 7.5 hours per day) gave the same
+  bytes as P6. 77 tools.
 - Bulk edits by filter (plan F5): `p6_update_activities`, `p6_update_activity_codes`, `p6_move_activities`,
   `p6_update_udfs`, `p6_update_assignments`, `p6_add_assignments` and `p6_delete_assignments` take `where=` (the
   filters of `p6_query_activities`), `exclude=` (Activity IDs) and `set=` (the item keys without task_code) instead
@@ -26,8 +36,7 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   leaves; the costs of every assignment of a touched activity are recalculated at the current price. Deleting
   actual units needs `allow_actuals=True` (P6 warns). Not handled (not measured): a swap on a started activity, and
   a swap that changes units/time on a Fixed Units/Time activity. Replaying the sample's actions gave the same
-  assignment and activity values as P6 apart from ids, stamps and the dates P6's automatic rescheduling moved. 76
-  tools.
+  assignment and activity values as P6 apart from ids, stamps and the dates P6's automatic rescheduling moved.
 
 ### Changed
 

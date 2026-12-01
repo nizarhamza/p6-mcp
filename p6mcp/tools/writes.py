@@ -1,14 +1,18 @@
 """Edit tools: relationships, activities, assignments, UDF values, activity code values, WBS moves,
-activity delete."""
+activity delete, calendars."""
 
 from __future__ import annotations
 
 import builtins
 from typing import Mapping, Optional
 
-from p6mcp.core.constants import ACT_LINKS_CAP, STATUS_NAMES, TYPE_NAMES
+from p6mcp.core import state as _state
+from p6mcp.core.calendar_edit import (
+    CAL_USERS_LISTED, SHARED_TYPES, _cal_edit, _cal_target, _cal_users, _type_label,
+)
+from p6mcp.core.constants import ACT_LINKS_CAP, MAX_ROWS, STATUS_NAMES, TYPE_NAMES
 from p6mcp.registry import (
-    ActEdits, ActivityId, ActSet, ActWhere, AsgEdits, AsgNews, AsgPick, AsgRefs, AsgSet, CodeSet, ExcludeCodes,
+    ActEdits, CalDays, CalWorkDays, HoursPer, WorkWeek, Year, ActivityId, ActSet, ActWhere, AsgEdits, AsgNews, AsgPick, AsgRefs, AsgSet, CodeSet, ExcludeCodes,
     LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities, ProjectId, ResourceType, _tool, UdfEdits, UdfSet, WbsSet,
 )
 from p6mcp.core.db import _alive, _cols, _connect, _now_str, _project_id, _task
@@ -425,4 +429,70 @@ def p6_delete_activity(project: ProjectId, task_code: ActivityId, force: bool = 
             res.update(would_refuse=bool(reasons), refuse_reasons=reasons)
             if reasons:
                 res["next"] = _t("The apply (dry_run=false) would be refused: {reasons}", reasons=_join(" ", reasons))
+        return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+def p6_update_calendar(calendar: str, project: Optional[ProjectId] = None, add_holidays: Optional[CalDays] = None,
+                       add_work_days: Optional[CalWorkDays] = None, remove_exceptions: Optional[CalDays] = None,
+                       work_week: Optional[WorkWeek] = None, hours_per_day: Optional[HoursPer] = None,
+                       hours_per_week: Optional[HoursPer] = None, hours_per_month: Optional[HoursPer] = None,
+                       hours_per_year: Optional[HoursPer] = None, hours_from_work_week: bool = False,
+                       copy_holidays_from: Optional[str] = None, from_year: Optional[Year] = None,
+                       to_year: Optional[Year] = None, allow_shared: bool = False, confirm: bool = False) -> dict:
+    """Edit one calendar (P6 Enterprise > Calendars > Modify). calendar: its name or clndr_id (p6_list_calendars);
+    project= picks that project's calendar when names repeat. add_holidays: non-work dates or ranges {from_date,
+    to_date}; add_work_days: [{date or from_date and to_date, shifts ['08:00-12:00', ...], default 08:00-16:00 as
+    P6's Work button}]; remove_exceptions: dates back to the work week; work_week: shifts per weekday {'Fri':
+    ['08:00-12:00'], 'Sat': []}; hours_per_day / week / month / year (P6 Time Periods; never recomputed unless
+    asked: hours_from_work_week sets day = work week hours / work days and week = work week hours);
+    copy_holidays_from: another calendar whose holidays in from_year to to_year become non-work days here where
+    this calendar works (fixes p6_calendar_check holiday_not_in_project and project_holiday_worked). A global or
+    resource calendar needs allow_shared=true; the result lists what uses the calendar (used_by: projects with
+    their activities, project calendar and resource assignments, derived calendars) and those projects are stale
+    (press F9). Durations are stored in hours, so a new hours per day changes the days P6 shows."""
+    if _state.SETTINGS.eppm:
+        raise ValueError(_t("Calendar edits are not pushed to the P6 EPPM server: change the calendar in P6 EPPM, "
+                            "then pull the project again."))
+    with _write_session(confirm) as (con, backup):
+        row = _cal_target(con, calendar, project)
+        typ = row["clndr_type"]
+        users = _cal_users(con, row["clndr_id"])
+        acts = sum(u["activities"] for u in users["projects"])
+        if typ in SHARED_TYPES and not allow_shared:
+            raise ValueError(_t("{name!r} is a {kind} calendar ({projects} projects, {acts} activities, {rsrc} "
+                                "resources, {derived} calendars based on it): pass allow_shared=true to change it "
+                                "for all of them.", name=row["clndr_name"], kind=_type_label(typ),
+                                projects=len(users["projects"]), acts=acts, rsrc=users["resources"],
+                                derived=len(users["derived_calendars"])))
+        hours = {"day": hours_per_day, "week": hours_per_week, "month": hours_per_month, "year": hours_per_year}
+        ed = _cal_edit(con, row, project, add_holidays, add_work_days, remove_exceptions, work_week, hours,
+                       hours_from_work_week, copy_holidays_from, from_year, to_year, _now_str(con))
+        cal = {"clndr_id": row["clndr_id"], "name": row["clndr_name"], "type": typ, "project": row["cal_project"]}
+        used = {**users, "projects": users["projects"][:MAX_ROWS], "projects_total": len(users["projects"])}
+        if not ed["plan"]:
+            return {"applied": False, "unchanged": True, "calendar": cal, "skipped": ed["skipped"], "used_by": used,
+                    "next": _t("Nothing to change in calendar {name!r}.", name=row["clndr_name"])}
+        where = _type_label(typ) + (f" {row['cal_project']}" if row["cal_project"] else "")
+        plan = [_t("Update calendar {name!r} ({where}): {n} change(s)", name=row["clndr_name"], where=where,
+                   n=len(ed["plan"]))] + ed["plan"] + ed["notes"]
+        named = [f"{u['project']} ({_t('{n} activities', n=u['activities'])})" for u in users["projects"]]
+        plan.append(_t("Used by {n} project(s): {projects}", n=len(named), projects=_join(", ", named[:CAL_USERS_LISTED]))
+                    + (_t(" and {n} more", n=len(named) - CAL_USERS_LISTED) if len(named) > CAL_USERS_LISTED else "")
+                    if named else _t("No project uses it yet."))
+        if users["derived_calendars"]:
+            plan.append(_t("Calendars based on it (they inherit its exceptions): {names}",
+                           names=_join(", ", users["derived_calendars"][:CAL_USERS_LISTED])))
+        if backup:
+            plan.append(_t("Backup: {path}", path=backup))
+        res = _commit(con, plan, confirm, projects=[u["proj_id"] for u in users["projects"]],
+                      log=[{"operation": "update_calendar", "proj_id": row["proj_id"], "table": "CALENDAR",
+                            "keys": {"clndr_id": row["clndr_id"], "calendar": row["clndr_name"]},
+                            "before": ed["before"], "after": ed["after"], "summary": plan[0]}])
+        res.update(calendar=cal, changes=ed["changes"], skipped=ed["skipped"], used_by=used)
+        if res.get("applied"):
+            res["next"] = _t("Open P6 and press F9 in the projects that use the calendar ({projects}); "
+                             "p6_calendar_check shows what is left.",
+                             projects=_join(", ", [u["project"] for u in users["projects"][:CAL_USERS_LISTED]])
+                             or "-")
         return res

@@ -817,6 +817,18 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
   actuals and cost link Y, overtime and timesheet N), base currency, `RSRC_TYPES` (nonlabor = RT_Equip); one
   RSRCRATE row (price, max units/time, start 1 January of this year as P6); Resource ID unique (case ignored) and
   within PREFER.rsrc_short_len. Tests: tests/test_assignments_add_delete.py.
+- **Calendar edits** (4.1.0, plan F6): `p6_update_calendar` (tools/writes.py) on `core/calendar_edit.py`.
+  `_cal_target(con, calendar, project)` resolves a name or clndr_id (the project's own calendar wins; a repeated
+  name refuses), `_cal_users(con, clndr_id)` lists what uses it directly or through calendars based on it (projects
+  with activities, project calendar and resource assignments; baselines counted apart; resources; derived
+  calendars), `_cal_edit(...)` applies, in order, work_week, remove_exceptions, add_holidays, add_work_days,
+  copy_holidays_from (holidays = `core.reporting._holidays` of the source, written where this calendar works) and
+  the hours. P6 25.12 behaviour it copies (private sample): CLNDR_DATA becomes a UTF-8 BLOB laid out by
+  `core.props._p6_pretty` (CRLF, two spaces per level), exceptions sorted by date and renumbered from 0 (an unchanged
+  exception keeps its node), a work day added with no shifts gets 08:00-16:00 (P6's Work button), DAY/WEEK/MONTH/
+  YEAR_HR_CNT are never recomputed from the work week unless asked, LAST_CHNG_DATE = today 00:00:00. Global and
+  resource calendars need allow_shared; the projects using the calendar go to `_commit(projects=)` (stale). Refused
+  in EPPM mode (the push does not carry calendars). Tests: tests/test_calendar_edit.py.
 - **Bulk edits by filter** (4.1.0, plan F5): the activity filters of `p6_query_activities` live in
   `core.read._act_where(con, pid, **filters)` -> (SQL after `_act_from`, args, {code_filter, udf_filter});
   `ACT_WHERE_KEYS`. The batch edit tools (`p6_update_activities`, `p6_update_activity_codes`, `p6_move_activities`,
