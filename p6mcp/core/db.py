@@ -173,7 +173,7 @@ def _p6_running() -> bool:
 
 
 def _backup_dir() -> str:
-    return _state.BACKUP_DIR or os.path.join(os.path.dirname(_state.DB_PATH), "p6_mcp_backups")
+    return _state.BACKUP_DIR or os.path.join(_config.localdata_dir(), "backups")
 
 
 def _prune_backups(keep: int, protect: Iterable[str] = ()) -> list[str]:

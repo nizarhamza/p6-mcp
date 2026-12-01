@@ -1338,5 +1338,6 @@
  "confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its dry run.": "confirm a été supprimé en 4.0 : appliquez une écriture avec dry_run=false et le confirmation_token de son essai à blanc.",
  "{name} takes names in 4.0: use {name}=\"{new}\" for {code}.": "{name} prend des noms en 4.0 : utilisez {name}=\"{new}\" pour {code}.",
  "{old} was renamed {new} in 4.0: use {new}.": "{old} a été renommé {new} en 4.0 : utilisez {new}.",
- "{name} must be one of {allowed}": "{name} doit valoir l'une des valeurs {allowed}"
+ "{name} must be one of {allowed}": "{name} doit valoir l'une des valeurs {allowed}",
+ "config.json was written by MCP for Primavera P6 before 1.9 (schema_version {version}): 4.0 no longer converts it. Open MCP for Primavera P6 Settings and reset it (the old file is kept beside it), then select the database again.": "config.json a été écrit par MCP for Primavera P6 avant 1.9 (schema_version {version}) : la 4.0 ne le convertit plus. Ouvrez les Paramètres de MCP for Primavera P6 et réinitialisez-le (l'ancien fichier est gardé à côté), puis sélectionnez à nouveau la base de données."
 }

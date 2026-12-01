@@ -705,5 +705,7 @@
   "app.nav": "Pages",
   "skill.file.text": "File text",
   "cl.snippet.kind": "Snippet format",
-  "cl.snippet.text": "Configuration snippet"
+  "cl.snippet.text": "Configuration snippet",
+  "app.v4": "MCP for Primavera P6 4.0 renamed some tool arguments, removed a few tools and returns brief rows: your own skills and saved prompts may need the new names (the Skills page flags them).",
+  "app.v4.open": "What changed"
 }

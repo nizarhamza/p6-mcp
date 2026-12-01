@@ -704,5 +704,7 @@
   "app.nav": "Pages",
   "skill.file.text": "Texte du fichier",
   "cl.snippet.kind": "Format de l'extrait",
-  "cl.snippet.text": "Extrait de configuration"
+  "cl.snippet.text": "Extrait de configuration",
+  "app.v4": "MCP for Primavera P6 4.0 a renommé des arguments d'outils, supprimé quelques outils et renvoie des lignes abrégées : vos propres compétences et invites enregistrées peuvent demander les nouveaux noms (la page Compétences les signale).",
+  "app.v4.open": "Ce qui a changé"
 }

@@ -44,6 +44,15 @@ release with its replacement in the message.
 - B6: server timestamps in results are ISO with T (`2026-11-30T14:05:00`): edit log `ts`, backup `taken_at`, the
   `at` of `edited_since_last_schedule`, test, copy and pull times. The files keep their stored form; P6's own dates
   in activity rows (data date, early start...) keep P6's form.
+- B8: compatibility code dropped. The `update_check` and `skills_disabled` settings are no longer read (a file that
+  holds them keeps loading). A config file written before 1.9 (`schema_version` below 3) is no longer converted: the
+  server reports it and Settings offers its reset (the old file is kept beside the new one). The conversion of the
+  1.4 to 1.7 command files and the `clients commands` alias of the command line are gone. The mcp 1.x shims are gone:
+  the `mcp` package 2.3 or later 2.x is required. `P6_DB_PATH` (a client configuration that sets the database) no
+  longer writes its backups and edit log beside the database: they go to the standard `%LOCALAPPDATA%\P6MCP\backups`
+  and `editlog`, with the configured retention; the 2.x edit log beside the database (`p6_mcp_logs`) is still read in
+  4.0, so a project edited before keeps its stale state.
+- Settings shows a one-time notice on the first 4.0 start: what changed, with a button to the release notes.
 - B5: brief rows by default: the 13 tools with `detail` (`p6_query_activities`, `p6_get_activity`,
   `p6_get_relationships`, `p6_critical_path`, `p6_float_paths`, `p6_lookahead`, `p6_milestones`, `p6_dangling`,
   `p6_driving_path`, `p6_float_origin`, `p6_redundant_links`, `p6_compare_projects`, `p6_update_integrity`) leave the

@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QLabel as QLabelType  # noqa: E402
 
-from p6mcp import config, i18n  # noqa: E402
+from p6mcp import config, i18n, settings_logic  # noqa: E402
 from p6mcp.settings_app import pages, window  # noqa: E402
 from p6mcp.settings_app.clients_page import ClientsPage  # noqa: E402
 from p6mcp.settings_app.pages import DatabasePage, ServerPage, StartupPage, ToolsPage  # noqa: E402
@@ -33,6 +33,7 @@ def env(tmp_path, monkeypatch, golden):
         (tmp_path / sub).mkdir()
         monkeypatch.setenv(var, str(tmp_path / sub))  # a fake profile: the real client configs are never read
     monkeypatch.delenv("CLINE_MCP_SETTINGS_PATH", raising=False)
+    settings_logic.save_ui_state(**{window.V4_NOTICE_KEY: True})  # the 4.0 notice already seen (own test below)
     # the tray's single instance pipe, per process: another xdist worker's tray, or the installed app, never answers
     monkeypatch.setattr("p6mcp.settings_app.tray.instance_name", lambda: f"p6mcp-tray-test-{os.getpid()}")
     monkeypatch.setattr("p6mcp.clients._running_names", lambda: set())
@@ -135,6 +136,22 @@ def test_unsaved_changes_and_revert(win):
     assert win.data["tool_profile"] == "full" and win.dirty() and "Unsaved" in win.status.text()
     win.revert()
     assert win.data["tool_profile"] == "basic" and tools.basic.isChecked() and not win.dirty()
+
+
+def test_first_start_shows_the_4_0_notice_once(qtbot, env, monkeypatch):
+    os.remove(settings_logic.ui_state_path())  # no window state yet: the first start of 4.0
+    opened = []
+    monkeypatch.setattr(window.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    config.save({"language": "en", "databases": [{"name": "demo", "path": env["db"], "confirmed": True}],
+                 "active_database": "demo"})
+    w = make(qtbot)
+    assert w.v4_notice and w.banner.isVisibleTo(w) and w.banner.text() == i18n.tr("app.v4")
+    assert settings_logic.load_ui_state()[window.V4_NOTICE_KEY] is True  # marked seen at once
+    assert w.banner_btn.text() == i18n.tr("app.v4.open")
+    w.banner_btn.click()  # opens the 4.0.0 release notes and hides the notice
+    assert opened == [window.V4_NOTES_URL] and not w.v4_notice and not w.banner.isVisibleTo(w)
+    w2 = make(qtbot)  # the next window: not shown again
+    assert not w2.v4_notice and not w2.banner.isVisibleTo(w2)
 
 
 def test_review_profile_choice(win):
@@ -738,7 +755,7 @@ def test_instructions_and_skills_pages(qtbot, win, env, monkeypatch):
     assert "Check <project> with" in md and "- ref/limits.md" in md
     card.check.setChecked(False)  # the On checkbox: applied once the click is handled
     qtbot.waitUntil(lambda: win.data["custom_skills"][0]["enabled"] is False, timeout=5000)
-    assert win.data["skills_disabled"] == [] and win.dirty()
+    assert "skills_disabled" not in win.data and win.dirty()
     assert cmds.view.item("my-check").offered.text() == "Offered: No (turned off)"
     assert cmds.remove() and cmds.view.items == []
 
@@ -939,7 +956,7 @@ def test_skills_page_search_source_filter_and_saved_view(qtbot, win, env):
     assert page.view.mode == GRID and page.toggle.buttons[GRID].isChecked()
     page.toggle.buttons[LIST].click()
     assert page.view.mode == LIST and page.view.header is not None and win.data == before
-    assert settings_logic.load_ui_state() == {"skills_view": "list"}
+    assert settings_logic.load_ui_state() == {window.V4_NOTICE_KEY: True, "skills_view": "list"}
     row = page.view.item("milestones")
     assert row.source.text() == "Shop, edited here" and row.ident.text() == "p6-milestones"
     assert row.offered.text() == guidance_pages.offered(page.row("milestones"))[1]  # the value alone in a row
@@ -947,7 +964,7 @@ def test_skills_page_search_source_filter_and_saved_view(qtbot, win, env):
     assert w2.page(SkillsPage).view.mode == LIST and w2.page(SkillsPage).toggle.buttons[LIST].isChecked()
     assert w2.page(ShopPage).view.mode == GRID  # one setting per page
     w2.page(ShopPage).toggle.buttons[LIST].click()
-    assert settings_logic.load_ui_state() == {"skills_view": "list", "shop_view": "list"}
+    assert settings_logic.load_ui_state() == {window.V4_NOTICE_KEY: True, "skills_view": "list", "shop_view": "list"}
 
 
 def test_skill_cards_keyboard_menu_and_names(qtbot, win, monkeypatch):

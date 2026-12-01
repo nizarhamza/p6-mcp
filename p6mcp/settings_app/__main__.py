@@ -50,7 +50,6 @@ def main(argv=None) -> int:
     runtime.setup_logging("tray")
     _heal_startup()
     _install_core_skills()
-    _convert_commands()
     _refresh_skills()
     i18n.set_language((config.read_file()[0] or {}).get("language", "auto") if _readable() else "auto")
     tray = TrayApp(app)
@@ -89,19 +88,6 @@ def _install_core_skills() -> None:
             log.info("core skills installed: %s", done)
     except Exception:  # never a reason not to start: the bundled copy stays offered and the next start retries
         log.exception("installing the core skills failed")
-
-
-def _convert_commands() -> None:
-    """P6 MCP 1.8 turned the P6 commands into skills: convert the command files an older version wrote in
-    the clients' folders (nothing to do once converted)."""
-    import logging
-    from p6mcp import clients
-    log = logging.getLogger("p6mcp.settings")
-    try:
-        for done in clients.convert_legacy_commands():
-            log.info("P6 commands converted to skills: %s", done)
-    except Exception:  # never a reason not to start
-        log.exception("converting the P6 commands to skills failed")
 
 
 def _refresh_skills() -> None:

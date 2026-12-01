@@ -128,7 +128,7 @@ def test_eppm_mode_hides_the_skills_whose_write_tools_the_working_copy_refuses(s
 def test_server_registers_custom_prompts_and_instructions(server, monkeypatch):
     core = [s.name for s in core_skills.bundled_skills()]  # offered until the core set is installed
     raw = config.validate(settings_logic.put_instruction(settings_logic.put_skill(
-        dict(config.DEFAULTS, tool_profile="full", allow_writes=True, skills_disabled=core[:1]), MINE),
+        dict(config.DEFAULTS, tool_profile="full", allow_writes=True), MINE),
         ACT))
     from p6mcp import registry  # the prompts and the MCP server object live there, STARTUP in core.state
     from p6mcp.core import state
@@ -136,7 +136,7 @@ def test_server_registers_custom_prompts_and_instructions(server, monkeypatch):
     monkeypatch.setattr(registry, "PROMPTS", {})
     monkeypatch.setattr(registry, "mcp", server.FastMCP("primavera-p6", instructions=instructions.build(raw)))
     server._register_prompts()
-    assert sorted(server.PROMPTS) == sorted(core[1:] + ["float-report"])  # the 1.8 skills_disabled still apply
+    assert sorted(server.PROMPTS) == sorted(core + ["float-report"])
     assert server.mcp.instructions.endswith(ACT)
     if not hasattr(server.mcp, "list_prompts"):
         pytest.skip("this SDK has no prompt registry")

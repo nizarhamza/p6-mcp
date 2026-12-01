@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 from typing import Callable, Optional, Sequence
 
+from p6mcp import config as _config
 from p6mcp import confirm as _confirm
 
 from p6mcp.core import state as _state
@@ -19,13 +20,14 @@ from p6mcp.messages import _join, _t
 
 
 # ----------------------------------------------------------------- edit log (persistent)
-# One JSON line per logged change in <db folder>/p6_mcp_logs/edits_YYYYMMDD.jsonl (P6_LOG_DIR overrides
-# the folder). An entry names its database (file name), so copies sharing a folder keep apart.
+# One JSON line per logged change in %LOCALAPPDATA%/P6MCP/editlog/edits_YYYYMMDD.jsonl (edit_log_dir or P6_LOG_DIR
+# overrides the folder; the 2.x folder p6_mcp_logs beside the database is still read in 4.0: legacy_log_dir).
+# An entry names its database (file name), so copies sharing a folder keep apart.
 # schedule_state reads it: a project is stale while an entry recorded under its current
 # PROJECT.last_schedule_date exists and was not undone by a restore.
 
 def _log_dir() -> str:
-    return _state.LOG_DIR or os.path.join(os.path.dirname(os.path.abspath(_state.DB_PATH)), "p6_mcp_logs")
+    return _state.LOG_DIR or os.path.join(_config.localdata_dir(), "editlog")
 
 
 def _log_ts() -> str:

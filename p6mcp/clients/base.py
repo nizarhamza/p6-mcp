@@ -107,10 +107,6 @@ class Adapter:
         """Folder the client reads the user's skills from (None: none; MCP prompts only)."""
         return None
 
-    def legacy_commands_dir(self) -> Optional[str]:
-        """Folder where P6 MCP 1.4 to 1.7 wrote the P6 command files (replaced by the skills)."""
-        return None
-
     def config_path(self) -> str:
         raise NotImplementedError
 
@@ -290,10 +286,9 @@ class Adapter:
                 pass
 
     def install_skills(self, profile: str, allow_writes: bool) -> dict:
-        """Write the skills offered under these settings into the client's skills folder, remove the ones
-        this app wrote earlier that are no longer offered and the P6 command files of older versions. A folder
-        without the marker (the user's own skill) is never touched. Returns {changed, folder, written, removed,
-        skipped, legacy_removed}."""
+        """Write the skills offered under these settings into the client's skills folder and remove the ones
+        this app wrote earlier that are no longer offered. A folder without the marker (the user's own skill) is
+        never touched. Returns {changed, folder, written, removed, skipped}."""
         root = self.skills_dir()
         if not root:
             raise ValueError(f"{self.name} has no skills folder: it lists the server's skills (MCP prompts) itself"
@@ -316,43 +311,18 @@ class Adapter:
             if name not in want:
                 self._remove_folder(root, name, content)
                 removed.append(name)
-        legacy = self.remove_legacy_commands()["removed"]
-        return {"changed": bool(written or removed or legacy), "folder": root, "written": written,
-                "removed": removed, "skipped": skipped, "legacy_removed": legacy}
+        return {"changed": bool(written or removed), "folder": root, "written": written, "removed": removed,
+                "skipped": skipped}
 
     def remove_skills(self) -> dict:
-        """Delete the skill folders this app wrote (marker) and the command files of older versions; the user's
-        own skills are kept."""
+        """Delete the skill folders this app wrote (marker); the user's own skills are kept."""
         root = self.skills_dir()
         removed = []
         for name, content in self._ours().items():
             self._remove_folder(root, name, content)
             removed.append(name)
-        legacy = self.remove_legacy_commands()["removed"]
-        return {"changed": bool(removed or legacy), "folder": root, "removed": removed, "legacy_removed": legacy}
+        return {"changed": bool(removed), "folder": root, "removed": removed}
 
-    def legacy_commands(self) -> list[str]:
-        """P6 command files that P6 MCP 1.4 to 1.7 wrote in the client's command folder (old marker)."""
-        from p6mcp import skills
-        folder = self.legacy_commands_dir()
-        if not folder or not os.path.isdir(folder):
-            return []
-        out = []
-        for name in sorted(os.listdir(folder)):
-            path = os.path.join(folder, name)
-            if name.startswith(skills.PREFIX) and name.endswith(".md") and os.path.isfile(path):
-                text, _bom = files.read(path)
-                if text is not None and skills.COMMAND_MARKER in text:
-                    out.append(name)
-        return out
-
-    def remove_legacy_commands(self) -> dict:
-        folder = self.legacy_commands_dir()
-        removed = []
-        for name in self.legacy_commands():
-            os.remove(os.path.join(folder, name))
-            removed.append(name)
-        return {"changed": bool(removed), "folder": folder, "removed": removed}
 
 def _is_p6(entry: Any) -> bool:
     if not isinstance(entry, dict):

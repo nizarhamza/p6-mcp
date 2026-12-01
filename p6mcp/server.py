@@ -25,7 +25,7 @@ Safety model:
     one activity. The batch relationship tools apply many links in one transaction (all or nothing).
   * p6_cpm_validate / p6_schedule_whatif: a CPM engine in memory (never writes) that reproduces P6's F9 on
     the reference project; the DCMA critical path test uses it.
-  * Every confirmed write is appended to the edit log (<db folder>\\p6_mcp_logs\\edits_YYYYMMDD.jsonl):
+  * Every confirmed write is appended to the edit log (%LOCALAPPDATA%\\P6MCP\\editlog\\edits_YYYYMMDD.jsonl):
     the stale state of a project is read from it (survives restarts). p6_restore_backup puts a
     backup back after a safety backup.
 

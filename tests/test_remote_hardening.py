@@ -253,16 +253,6 @@ def test_bad_port_in_client_id_is_refused(tmp_path):
     assert asyncio.run(auth.resolve_client("https://claude.ai:abc/x", store, lambda u: None)) is None
 
 
-def test_remote_needs_mcp_2(p6, monkeypatch):
-    from mcp.server.auth.settings import AuthSettings
-    p6.set(remote_public_host=HOST)
-    fields = dict(AuthSettings.model_fields)
-    fields.pop("validate_token_resource")
-    monkeypatch.setattr(AuthSettings, "model_fields", fields)
-    with pytest.raises(remote.SetupError, match="mcp package 2.x"):
-        remote.build_mcp(p6.config.load(), None)
-
-
 def test_dcr_and_revoke_events(live):
     r = req(live, "POST", "/register", json={"client_name": "Claude", "redirect_uris":
                                                 ["https://claude.ai/api/mcp/auth_callback"]})
