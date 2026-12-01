@@ -28,8 +28,9 @@ def test_site_lists_every_tool_and_core_skill():
     home = files["index.html"]
     tools = [t["name"] for g in b.read_tools() for t in g["tools"]]
     # 3.6.0: p6_update_activity_codes, p6_move_activities, p6_add_activities; then p6_pmdb_refresh, p6_use_database;
-    # 3.8.0: p6_out_of_sequence, p6_import_progress, p6_portfolio, p6_list_expenses
-    assert len(tools) == 71 and len(set(tools)) == len(tools)
+    # 3.8.0: p6_out_of_sequence, p6_import_progress, p6_portfolio, p6_list_expenses; 4.1.0: p6_create_baseline,
+    # p6_set_baseline
+    assert len(tools) == 73 and len(set(tools)) == len(tools)
     assert all(f'id="t-{t}"' in home for t in tools)
     index = json.loads(files["assets/search.json"])
     assert {e["t"] for e in index if e["g"] == "Tools"} == set(tools)
