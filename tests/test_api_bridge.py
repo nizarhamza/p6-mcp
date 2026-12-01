@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -276,9 +277,12 @@ def test_health_check_compare_with(p6):
     res = p6.call("p6_health_check", project="DEMO-A", compare_with="previous")
     cmp_ = res["compare"]
     assert cmp_["before"]["id"] == first["snapshot"]["id"] and cmp_["after"]["id"] == res["snapshot"]["id"]
-    old = p6.call("p6_health_check_compare", project="DEMO-A", before=first["snapshot"]["id"],
-                  after=res["snapshot"]["id"])
-    assert old.pop("deprecations") == [deprecations.HC_COMPARE] and old == cmp_
+    assert sdk_error(p6.s, "p6_health_check_compare", {"project": "DEMO-A"}).startswith(
+        "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...)")
+    snap_id = first["snapshot"]["id"]
+    bad = p6.call("p6_health_check", project="DEMO-A", compare_with="nope")  # the check stands, compare says why
+    assert bad["score"] and list(bad["compare"]) == ["error"]
+    assert re.search(f"no health snapshot 'nope'; the latest ones of DEMO-A: .*{snap_id}", bad["compare"]["error"])
     with pytest.raises(ValueError, match="leave check out"):
         p6.call("p6_health_check", project="DEMO-A", check="logic", compare_with="latest")
     assert "reference" in p6.call("p6_health_check", project="DEMO-A", save_snapshot=False, explain=True)
@@ -422,14 +426,7 @@ def test_rename_helpers():
     assert deprecations.rename_item({"b": 1}, {"a": "b"}) == {"b": 1}
     with pytest.raises(ValueError, match=r"items\[\]\.a was renamed items\[\]\.b in 4.0"):
         deprecations.rename_item({"a": 1}, {"a": "b"}, "items[].")
-    assert deprecations.collecting(lambda: {"x": 1}) == {"x": 1}
-
-    def old_form():
-        deprecations.note("n")
-        deprecations.note("n")
-        return {"x": 1}
-    assert deprecations.collecting(old_form) == {"x": 1, "deprecations": ["n"]}
-    assert deprecations.collecting(lambda: [1]) == [1]
+    assert not hasattr(deprecations, "collecting") and not hasattr(deprecations, "note")  # no notices in 4.0
 
 
 def test_schemas_have_no_null_branch_and_optional_stays_optional(server, p6):

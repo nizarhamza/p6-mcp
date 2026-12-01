@@ -148,13 +148,13 @@ def test_resource_summary(p6):
 
 def test_health_check_compare(p6):
     first = p6.call("p6_health_check", project="DEMO-A")["snapshot"]["id"]
-    second = p6.call("p6_health_check", project="DEMO-A")["snapshot"]["id"]
-    res = p6.call("p6_health_check_compare", project="DEMO-A")
+    run = p6.call("p6_health_check", project="DEMO-A", compare_with="previous")
+    second, res = run["snapshot"]["id"], run["compare"]
     assert (res["before"]["id"], res["after"]["id"]) == (first, second)
     assert res["changed"] == [] and res["totals"]["relationships"] == {"before": 7, "after": 7, "delta": 0}
 
     write(p6, "DELETE FROM TASKPRED WHERE task_pred_id = 207")  # A1060 keeps no successor
-    res = p6.call("p6_health_check_compare", project="DEMO-A", after="current")
+    res = p6.call("p6_health_check", project="DEMO-A", compare_with=second)["compare"]
     assert res["before"]["id"] == second and res["after"]["id"] not in (first, second)
     assert res["totals"]["relationships"] == {"before": 7, "after": 6, "delta": -1}
     assert "logic" in res["changed"] and res["checks"]["logic"]["count"]["delta"] == 1

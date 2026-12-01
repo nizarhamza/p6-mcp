@@ -593,7 +593,9 @@ def _hc_pick(project: str, ref: str, snaps: list[dict], name: str) -> dict:
     for s in _hc_snapshots(None, this_db=False):
         if s.get("id") == ref:
             return s
-    raise ValueError(_t("{name}: no health snapshot {ref!r} (ids: p6_health_check_compare lists them in snapshots)", name=name, ref=ref))
+    ids = [s.get("id") for s in snaps[-10:]]
+    raise ValueError(_t("{name}: no health snapshot {ref!r}; the latest ones of {project}: {ids}", name=name, ref=ref,
+                        project=project, ids=ids or "none"))
 
 
 def _dangling_suggest(net: _Net, d: dict, kind: str) -> Optional[dict]:

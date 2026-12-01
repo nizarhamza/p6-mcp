@@ -1,7 +1,7 @@
 """p6_update_integrity on the public demo: DEMO-SS225 (update, data date 26 Oct 2026) against DEMO-SS225_PREV (the
 previous update, 19 Oct 2026, built by make_demo.previous() with the changes of PREV_CHANGES). Every flag is
 checked against what the fixture changed, the reverse comparison, the drill-down page, the refusals, the DCMA
-counts before and after through p6_health_check_compare on snapshots of the two projects, nothing written."""
+counts before and after through p6_health_check(compare_with=) on snapshots of the two projects, nothing written."""
 
 import shutil
 
@@ -116,8 +116,8 @@ def test_definitions_only_with_explain(demo):
 
 def test_dcma_before_and_after_through_snapshots(demo):
     prev = demo.call("p6_health_check", project=make_demo.PROJ_PREV)["snapshot"]["id"]
-    cur = demo.call("p6_health_check", project=make_demo.PROJ)["snapshot"]["id"]
-    cmp_ = demo.call("p6_health_check_compare", project=make_demo.PROJ, before=prev, after=cur)
+    run = demo.call("p6_health_check", project=make_demo.PROJ, compare_with=prev)
+    cur, cmp_ = run["snapshot"]["id"], run["compare"]
     assert (cmp_["before"]["id"], cmp_["after"]["id"]) == (prev, cur)
     assert f"different projects: {make_demo.PROJ_PREV} -> {make_demo.PROJ}" in cmp_["warnings"]
     assert cmp_["before"]["data_date"] == "2026-10-19 08:00:00" and cmp_["after"]["data_date"] == "2026-10-26 08:00:00"

@@ -89,8 +89,8 @@ def test_weighted_score(p6):
 
 def test_snapshots_carry_weighted_score_and_engine_version(p6):
     a = p6.call("p6_health_check", project="DEMO-A")
-    b = p6.call("p6_health_check", project="DEMO-A", thresholds={"logic_density": 1.0})
-    cmp_ = p6.call("p6_health_check_compare", project="DEMO-A")
+    b = p6.call("p6_health_check", project="DEMO-A", thresholds={"logic_density": 1.0}, compare_with="previous")
+    cmp_ = b["compare"]
     wa, wb = a["weighted_score"], b["weighted_score"]
     assert cmp_["weighted_score"] == {"points": {"before": wa["points"], "after": wb["points"],
                                                  "delta": round(wb["points"] - wa["points"], 4)},
@@ -103,7 +103,7 @@ def test_snapshots_carry_weighted_score_and_engine_version(p6):
     assert snap["engine_version"] == p6.s.ENGINE_VERSION and snap["weighted_score"]["points"] == wa["points"]
     del snap["engine_version"]  # a snapshot saved before engine versions were recorded
     json.dump(snap, open(path, "w", encoding="utf-8"))
-    cmp_ = p6.call("p6_health_check_compare", project="DEMO-A")
+    cmp_ = p6.call("p6_health_check", project="DEMO-A", compare_with=a["snapshot"]["id"])["compare"]
     assert any(w.startswith(f"engine_version differs: None -> {p6.s.ENGINE_VERSION}") for w in cmp_["warnings"])
 
 

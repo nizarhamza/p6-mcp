@@ -47,7 +47,7 @@ def build(catalog: str, names=None, dest: str = core_skills.BUNDLE_DIR) -> dict:
         if e is None or e.get("builtin"):
             errs.append(f"{name}: not an installable skill of the index")
             continue
-        path = os.path.join(catalog, "skills", name, shop.META)
+        path = os.path.join(catalog, *shop.SKILLS.split("/"), name, shop.META)
         with open(path, "rb") as fh:
             raw = fh.read()
         sha = hashlib.sha256(raw).hexdigest()

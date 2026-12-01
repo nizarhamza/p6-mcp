@@ -30,7 +30,7 @@ def builtin_entry(name: str) -> dict:
 
 
 class Catalog:
-    """index.json and skills/<name>/p6mcp.json served from memory. core: names flagged core in the index; raw:
+    """The index and <shop.SKILLS>/<name>/p6mcp.json served from memory. core: names flagged core in the index; raw:
     {name: exact p6mcp.json bytes} (the bundled copy as GitHub serves it)."""
 
     def __init__(self, *items, author="planner1", builtins=(), core=(), raw=None):
@@ -47,7 +47,7 @@ class Catalog:
 
     def put(self, body: bytes, core=()) -> None:
         it = json.loads(body)
-        self.files[f"skills/{it['name']}/{shop.META}"] = body
+        self.files[f"{shop.SKILLS}/{it['name']}/{shop.META}"] = body
         e = {k: v for k, v in it.items() if k not in ("args", "template", "files")}
         e["sha256"] = hashlib.sha256(body).hexdigest()
         if it["name"] in core:
@@ -122,7 +122,7 @@ def test_fetch_checks_the_index_hash():
     cat = Catalog(SKILL)
     entry = cat.entry("float-watch")
     newer_cat = Catalog(dict(SKILL, version=2, description="Newer text. Use when asked."))
-    cat.files[f"skills/float-watch/{shop.META}"] = newer_cat.files[f"skills/float-watch/{shop.META}"]
+    cat.files[f"{shop.SKILLS}/float-watch/{shop.META}"] = newer_cat.files[f"{shop.SKILLS}/float-watch/{shop.META}"]
     with pytest.raises(ValueError, match="does not match the catalog index"):  # the index was not updated yet
         shop.fetch_skill(entry, cat.opener)
     cat.files[shop.INDEX] = newer_cat.files[shop.INDEX]  # now it is: one new read of the index fixes it
@@ -275,10 +275,10 @@ def test_first_start_offline_uses_the_bundle_with_shop_sources():
 
 def test_first_start_after_a_shop_error_conflicts_and_newer_skills():
     cat = Catalog(*[newer(n) for n in CORE], core=CORE)
-    del cat.files[f"skills/{CORE[0]}/{shop.META}"]  # listed, not readable: the rest comes from the copy at once
+    del cat.files[f"{shop.SKILLS}/{CORE[0]}/{shop.META}"]  # listed, not readable: the rest comes from the copy at once
     _new, rep = core_skills.install(config.validate({}), cat.opener)
     assert rep["bundle"] == CORE and rep["shop"] == [] and CORE[0] in rep["error"]
-    assert cat.calls == [shop.INDEX, f"skills/{CORE[0]}/{shop.META}"]
+    assert cat.calls == [shop.INDEX, f"{shop.SKILLS}/{CORE[0]}/{shop.META}"]
 
     mine = settings_logic.put_skill(config.validate({}), dict(SKILL, name=CORE[0]))  # the user's own, a core name
     cat = Catalog(*[dict(newer(n), min_app_version="99.0.0") if n == CORE[-1] else newer(n) for n in CORE], core=CORE)
@@ -294,7 +294,7 @@ def test_first_start_after_a_shop_error_conflicts_and_newer_skills():
 
 def test_first_start_retries_when_a_core_skill_is_missing_and_keeps_1_8_shop_skills():
     cat = Catalog(SKILL, core=["float-watch"])
-    del cat.files[f"skills/float-watch/{shop.META}"]  # a core skill of the shop that cannot be read, no copy
+    del cat.files[f"{shop.SKILLS}/float-watch/{shop.META}"]  # a core skill of the shop that cannot be read, no copy
     new, rep = core_skills.first_start(config.validate({}), cat.opener)
     assert rep["bundle"] == CORE and [f["name"] for f in rep["failed"]] == ["float-watch"]
     assert new["core_skills_installed"] is False  # next start retries
@@ -493,3 +493,13 @@ def test_shop_tools(shop_server, server, tmp_path):
     hints = server.TOOL_HINTS
     assert hints["p6_shop_search"]["openWorldHint"] and hints["p6_shop_install"]["openWorldHint"]
     assert not hints["p6_list_projects"]["openWorldHint"] and os.path.exists(os.environ["P6MCP_CONFIG"])
+
+
+def test_the_4_0_catalog_and_entries_made_for_older_apps():
+    assert (shop.INDEX, shop.SKILLS) == ("v4/index.json", "v4/skills")  # 3.x apps keep the root index.json
+    old = dict(SKILL, name="old-skill", template="Use p6_float_analysis.", max_app_version="1.0.0")
+    cat = Catalog(SKILL, old)
+    assert [e["name"] for e in shop.fetch_index(cat.opener)["skills"]] == ["float-watch"]  # never listed
+    errs = shop.check_shared(shop.meta(old))
+    assert any("made for MCP for Primavera P6 up to 1.0.0" in e for e in errs)  # never installed
+    assert shop.check_shared(shop.meta(dict(SKILL, max_app_version="99.0.0"))) == []
