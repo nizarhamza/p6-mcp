@@ -811,7 +811,8 @@ NewActivities = Annotated[list[NewActivity], Field(min_length=1, description="Ac
 
 
 class AsgEdit(TypedDict, total=False):
-    """An assignment (taskrsrc_id, or task_code with resource or role) and the units to set."""
+    """An assignment (taskrsrc_id, or task_code with resource or role) and the units to set, or new_resource /
+    new_role to put in its place."""
     task_code: str
     resource: str
     role: str
@@ -820,9 +821,36 @@ class AsgEdit(TypedDict, total=False):
     actual_units: float
     remaining_units: float
     at_completion_units: float
+    new_resource: str
+    new_role: str
 
 
 AsgEdits = Annotated[list[AsgEdit], Field(min_length=1, description="Assignments to change.")]
+
+
+class _AsgNewKeys(TypedDict):
+    task_code: str
+
+
+class AsgNew(_AsgNewKeys, total=False):
+    """An assignment to add: resource (Resource ID), role (Role ID), or both."""
+    resource: str
+    role: str
+
+
+AsgNews = Annotated[list[AsgNew], Field(min_length=1, description="Assignments to add.")]
+
+
+class AsgRef(TypedDict, total=False):
+    """An assignment: taskrsrc_id, or task_code with resource or role."""
+    task_code: str
+    resource: str
+    role: str
+    taskrsrc_id: int
+
+
+AsgRefs = Annotated[list[AsgRef], Field(min_length=1, description="Assignments to delete.")]
+ResourceType = Literal["labor", "nonlabor", "material"]
 
 
 # ----------------------------------------------------------------- activity code values and WBS moves

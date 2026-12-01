@@ -47,6 +47,7 @@ TOOL_KIND: dict[str, str] = {
     # write
     "p6_update_activities": WRITE, "p6_add_activities": WRITE, "p6_update_assignments": WRITE,
     "p6_update_udfs": WRITE,
+    "p6_add_assignments": WRITE, "p6_delete_assignments": WRITE, "p6_create_resource": WRITE,  # 4.1.0 (F4)
     "p6_update_activity_codes": WRITE, "p6_move_activities": WRITE,
     "p6_import_progress": WRITE,  # a progress update read from a CSV or Excel file (the p6_update_activities path)
     "p6_add_relationships": WRITE, "p6_update_relationships": WRITE, "p6_delete_relationships": WRITE,

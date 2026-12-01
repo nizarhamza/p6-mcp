@@ -7,6 +7,24 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Resource writes (plan F4): `p6_add_assignments` assigns resources or roles to activities, `p6_delete_assignments`
+  removes assignments, `p6_update_assignments` swaps an assignment's resource or role (`new_resource`, `new_role`)
+  and `p6_create_resource` creates a resource with its calendar and price. They follow what P6 25.12 writes, measured
+  in three sample rounds: units = the resource's default units/time x the activity's durations (actual = budget -
+  remaining on a started activity), its primary role and current price; the activity's duration never changes on
+  an add or a delete; a swap recomputes the units, or on a Fixed Units activity keeps them and stretches the duration
+  (F9 in P6); the activity's primary resource is set by the first resource, follows a swap and is cleared when it
+  leaves; the costs of every assignment of a touched activity are recalculated at the current price. Deleting
+  actual units needs `allow_actuals=True` (P6 warns). Not handled (not measured): a swap on a started activity, and
+  a swap that changes units/time on a Fixed Units/Time activity. Replaying the sample's actions gave the same
+  assignment and activity values as P6 apart from ids, stamps and the dates P6's automatic rescheduling moved. 76
+  tools.
+
+### Changed
+
+- `p6_update_assignments` prices linked costs at the resource's current rate (RSRCRATE, or ROLERATE for a role
+  assignment), as P6 does, instead of the price stored on the assignment, which can be out of date.
+
 - Baselines in the database (plan F1): `p6_create_baseline` saves a copy of a project as a new baseline, as P6's
   Project > Maintain Baselines > Add does: WBS, activities with their dates and float, relationships inside the
   project, assignments, activity codes, UDF values, notebooks, steps, expenses, risks and project calendars, with new

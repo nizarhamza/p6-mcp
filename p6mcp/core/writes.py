@@ -19,7 +19,7 @@ from p6mcp.core.constants import (
     SUMMARY_TYPES, TYPE_NAMES, UDF_INDICATOR, UDF_KINDS, UDF_TEXT_MAX, UDF_VALUE,
 )
 from p6mcp.registry import (
-    ActEdit, _ActEditKeys, AsgEdit, CodeEdit, LinkEdit, LinkNew, LinkRef, NewActivity, NewLink, _plan_gate, UdfEdit,
+    ActEdit, _ActEditKeys, AsgEdit, AsgNew, AsgRef, CodeEdit, LinkEdit, LinkNew, LinkRef, NewActivity, NewLink, _plan_gate, UdfEdit,
     WbsMove,
 )
 from p6mcp.core.db import (
@@ -1144,7 +1144,7 @@ def _asg_update(con, project: str, it: Mapping) -> dict:
     if not changed:
         raise _Refused(_t("Nothing to change: {code} {label} already has these units.", code=code, label=label))
     sets: dict[str, Any] = {c: new[c] for c in changed}
-    price = a["cost_per_qty"] if "cost_per_qty" in acols else None
+    price = _asg_price(con, a)  # the current price, as P6 (the stored cost_per_qty can be stale)
     linked = "cost_qty_link_flag" in acols and a["cost_qty_link_flag"] == "Y" and price is not None
     if linked:
         sets.update({ASG_COST[c]: new[c] * float(price) for c in changed if ASG_COST[c] in acols})
@@ -2087,3 +2087,426 @@ def _set_user_baseline(con, uid: int, pid: int, bid: Optional[int], now: str) ->
         _update(con, "USERSET", {"namespace": UB_NS, "setting_name": UB_NAME, "user_id": uid},
                 {"userset_blob": blob, "delete_session_id": None, "delete_date": None,
                  **_stamp_cols(con, "USERSET", now, create=False)})
+
+
+# ----------------------------------------------------------------- assignments added, deleted, swapped; new resources
+
+# Measured against P6 25.12 (2026-12-01, three rounds on a copy of the private test database): adding or removing an
+# assignment never changes the activity duration (every duration type); a new assignment takes the resource's
+# default units/time x the activity's durations, its primary role, its price, the activity's dates; on a started
+# activity actual = budget - remaining; a swap resets units/time to the new resource's default and recomputes the
+# units (Fixed Duration types) or keeps them and stretches the duration (Fixed Units); the activity's primary
+# resource follows a swap, is set by the first resource added and cleared when removed; P6 then recalculates the
+# costs of every assignment of the activity from the current price (RSRCRATE / ROLERATE); deleting actual units is
+# allowed after a warning.
+ASG_NEW_KEYS = set(AsgNew.__annotations__)
+ASG_REF_KEYS = set(AsgRef.__annotations__)
+ASG_SWAP_KEYS = ("new_resource", "new_role")
+FIXED_UNITS_TYPES = ("DT_FixedQty",)  # a swap keeps the units: the duration follows (units / units per hour)
+FIXED_RATE_TYPES = ("DT_FixedRate",)  # a swap that changes units/time is not measured on this type: refused
+ASG_DEFAULTS = {"skill_level": 3, "rollup_dates_flag": "Y", "ts_pend_act_end_flag": "N", "rate_type": "COST_PER_QTY",
+                "target_lag_drtn_hr_cnt": 0.0, "relag_drtn_hr_cnt": 0.0, "act_ot_qty": 0.0, "act_ot_cost": 0.0}
+RSRC_TYPES = {"labor": "RT_Labor", "nonlabor": "RT_Equip", "material": "RT_Mat"}
+
+
+def _rate_at(con, table: str, key_col: str, key: Any, when: Optional[str]) -> Optional[float]:
+    """Price per unit of a resource (RSRCRATE) or role (ROLERATE) in force at when: the row with the latest
+    start_date not after it, else the first row; None without a rate row."""
+    cols = _cols(con, table)
+    if not {key_col, "cost_per_qty"} <= cols:
+        return None
+    order = "start_date" if "start_date" in cols else "rowid"
+    rows = con.execute(f"SELECT cost_per_qty, {order} FROM {table} WHERE {key_col} = ?" + _alive(con, table)
+                       + f" ORDER BY {order}", (key,)).fetchall()
+    if not rows:
+        return None
+    hit = rows[0]
+    if order == "start_date" and when:
+        for r in rows:
+            if r[1] is None or str(r[1])[:19] <= str(when)[:19]:
+                hit = r
+    return None if hit[0] is None else float(hit[0])
+
+
+def _asg_price(con, a: Mapping) -> Optional[float]:
+    """Price per unit P6 uses for an assignment's costs: the resource's (or, for a role assignment priced by role,
+    the role's) rate in force at its start, else the price stored on the assignment."""
+    g = functools.partial(_row_get, a)
+    when = g("act_start_date") or g("restart_date") or g("target_start_date")
+    src = g("cost_per_qty_source_type")
+    if g("rsrc_id") is not None and src in (None, "ST_Rsrc"):
+        p = _rate_at(con, "RSRCRATE", "rsrc_id", g("rsrc_id"), when)
+        if p is not None:
+            return p
+    if g("role_id") is not None and (src == "ST_Role" or g("rsrc_id") is None):
+        p = _rate_at(con, "ROLERATE", "role_id", g("role_id"), when)
+        if p is not None:
+            return p
+    v = g("cost_per_qty")
+    return None if v is None else float(v)
+
+
+def _asg_reprice(con, task_id: int, now: str) -> list[dict]:
+    """P6 recalculates the costs of every assignment of an activity whose resources change: linked costs = units x
+    the current price (TASKRSRC.cost_per_qty is left as stored). Returns [{taskrsrc_id, before, after}] of the rows
+    whose costs moved."""
+    acols = _cols(con, "TASKRSRC")
+    out = []
+    for a in con.execute("SELECT * FROM TASKRSRC WHERE task_id = ?" + _alive(con, "TASKRSRC") + " ORDER BY taskrsrc_id",
+                         (task_id,)).fetchall():
+        if "cost_qty_link_flag" in acols and a["cost_qty_link_flag"] != "Y":
+            continue
+        price = _asg_price(con, a)
+        if price is None:
+            continue
+        sets = {ASG_COST[q]: float(a[q] or 0) * price for q in ASG_COST if ASG_COST[q] in acols and q in acols}
+        if "act_this_per_cost" in acols and "act_reg_cost" in sets and a["act_this_per_cost"] is not None \
+                and abs(float(a["act_this_per_cost"]) - float(a["act_reg_cost"] or 0)) < 1e-6:
+            sets["act_this_per_cost"] = sets["act_reg_cost"]
+        changed = {k: v for k, v in sets.items() if a[k] is None or abs(float(a[k]) - v) > 1e-6}
+        if changed:
+            _update(con, "TASKRSRC", {"taskrsrc_id": a["taskrsrc_id"]},
+                    {**changed, **_stamp_cols(con, "TASKRSRC", now, create=False)})
+            out.append({"taskrsrc_id": a["taskrsrc_id"], "before": {k: a[k] for k in changed}, "after": changed})
+    return out
+
+
+def _task_units(con, t, kind: Optional[str], delta: Mapping[str, float]) -> dict:
+    """TASK labor / nonlabor unit totals moved by delta {target, remain, act} (material is not rolled up): the
+    new values, for the columns this database has."""
+    tc, out = _cols(con, "TASK"), {}
+    if not kind:
+        return out
+    for x, d in delta.items():
+        cols = [f"{x}_{kind}_qty"] + ([f"act_this_per_{kind}_qty"] if x == "act" else [])
+        for col in cols:
+            if col in tc and abs(d) > 1e-12:
+                out[col] = float(t[col] or 0) + d
+    return out
+
+
+def _named(con, table: str, key_col: str, name_col: str, value: str, what: str) -> sqlite3.Row:
+    """The one live row of RSRC or ROLES with this short name (exact, then case ignored)."""
+    if not _cols(con, table):
+        raise ValueError(_t("{what} {value!r} not found: this database has no {table} table", what=what, value=value,
+                            table=table))
+    rows = con.execute(f"SELECT * FROM {table} WHERE {name_col} = ?" + _alive(con, table), (value,)).fetchall() or \
+        con.execute(f"SELECT * FROM {table} WHERE lower({name_col}) = lower(?)" + _alive(con, table), (value,)).fetchall()
+    if len(rows) != 1:
+        raise ValueError(_t("{what} {value!r} not found", what=what, value=value) if not rows else
+                         _t("{what} {value!r} matches {n} rows: ids {ids}", what=what, value=value, n=len(rows),
+                            ids=[r[key_col] for r in rows]))
+    return rows[0]
+
+
+def _row_get(r, k: str, default=None):
+    """r[k] of a sqlite3.Row (names case-insensitive: P6 declares them in upper case) or a dict with lowercase keys;
+    default when the column is missing or NULL."""
+    if r is None:
+        return default
+    try:
+        v = r[k] if isinstance(r, sqlite3.Row) else r.get(k)
+    except IndexError:
+        return default
+    return default if v is None else v
+
+
+def _asg_add(con, project: str, it: Mapping, now: str) -> dict:
+    """Add one assignment (resource, role or both) to an activity, as P6 does."""
+    if not isinstance(it, Mapping):
+        raise ValueError(_t("an item must be an object"))
+    bad = sorted(set(it) - ASG_NEW_KEYS)
+    if bad:
+        raise ValueError(_t("unknown key(s) {bad}; allowed: {allowed}", bad=bad, allowed=sorted(ASG_NEW_KEYS)))
+    if not isinstance(it.get("task_code"), str) or not it["task_code"]:
+        raise ValueError(_t("task_code is required"))
+    if not it.get("resource") and not it.get("role"):
+        raise ValueError(_t("resource (Resource ID) or role (Role ID) is required"))
+    t = _task(con, project, it["task_code"])
+    code, st = t["task_code"], t["status_code"]
+    if st == "TK_Complete":
+        raise ValueError(_t("{code} is completed: add its resources in P6.", code=code))
+    if t["task_type"] in ("TT_Mile", "TT_FinMile"):
+        raise ValueError(_t("{code} is a milestone: P6 assigns no resources to milestones.", code=code))
+    r = _named(con, "RSRC", "rsrc_id", "rsrc_short_name", str(it["resource"]), _t("Resource")) \
+        if it.get("resource") else None
+    ro = _named(con, "ROLES", "role_id", "role_short_name", str(it["role"]), _t("Role")) if it.get("role") else None
+    acols = _cols(con, "TASKRSRC")
+    rate = float(_row_get(r, "def_qty_per_hr", 1.0))
+    tdr, rdr = float(t["target_drtn_hr_cnt"] or 0), float(t["remain_drtn_hr_cnt"] or 0)
+    target, remain = rate * tdr, rate * rdr
+    auto = _row_get(r, "auto_compute_act_flag", "Y") == "Y"
+    act = max(target - remain, 0.0) if st == "TK_Active" and auto else 0.0
+    role_id = ro["role_id"] if ro is not None else _row_get(r, "role_id")
+    row = {**ASG_DEFAULTS, "task_id": t["task_id"], "proj_id": t["proj_id"],
+           "rsrc_id": r["rsrc_id"] if r is not None else None, "role_id": role_id,
+           "rsrc_type": _row_get(r, "rsrc_type", "RT_Labor"),
+           "cost_qty_link_flag": _row_get(r, "def_cost_qty_link_flag", "Y"),
+           "cost_per_qty_source_type": "ST_Rsrc" if r is not None else "ST_Role",
+           "target_qty": target, "remain_qty": remain, "act_reg_qty": act, "act_this_per_qty": act,
+           "target_qty_per_hr": rate, "remain_qty_per_hr": rate,
+           "target_start_date": t["target_start_date"], "target_end_date": t["target_end_date"],
+           "restart_date": t["restart_date"], "reend_date": t["reend_date"],
+           "rem_late_start_date": _row_get(t, "rem_late_start_date", t["late_start_date"]),
+           "rem_late_end_date": _row_get(t, "rem_late_end_date", t["late_end_date"]),
+           "act_start_date": t["act_start_date"] if st == "TK_Active" else None, "guid": _guid()}
+    price = _asg_price(con, row)
+    row["cost_per_qty"] = price
+    p = price if price is not None and row["cost_qty_link_flag"] == "Y" else 0.0  # no price: costs 0, as P6
+    row.update(target_cost=target * p, remain_cost=remain * p, act_reg_cost=act * p, act_this_per_cost=act * p)
+    row["taskrsrc_id"] = _next_key(con, "TASKRSRC", "taskrsrc_id")
+    _insert(con, "TASKRSRC", {**{k: v for k, v in row.items() if k in acols},
+                              **_stamp_cols(con, "TASKRSRC", now, create=True)})
+    kind = ASG_TASK_KIND.get(row["rsrc_type"])
+    tsets = _task_units(con, t, kind, {"target": target, "remain": remain, "act": act})
+    if r is not None and t["rsrc_id"] is None:
+        tsets["rsrc_id"] = r["rsrc_id"]  # the first resource becomes the primary resource
+    if tsets:
+        _update(con, "TASK", {"task_id": t["task_id"]}, {**tsets, **_stamp_cols(con, "TASK", now, create=False)})
+    repriced = [x for x in _asg_reprice(con, t["task_id"], now) if x["taskrsrc_id"] != row["taskrsrc_id"]]
+    who = r["rsrc_short_name"] if r is not None else _t("role {role}", role=ro["role_short_name"])
+    fmt = lambda v: f"{v:.6g}"  # noqa: E731
+    parts = [_t("{code}: add {who} (taskrsrc_id {id}), {units} units at {rate}/h", code=code, who=who,
+                id=row["taskrsrc_id"], units=fmt(target), rate=fmt(rate))]
+    if act:
+        parts.append(_t("actual {actual}, remaining {remaining}", actual=fmt(act), remaining=fmt(remain)))
+    if price is not None and row["cost_qty_link_flag"] == "Y":
+        parts.append(_t("cost {cost} ({price}/unit)", cost=fmt(target * price), price=fmt(price)))
+    if "rsrc_id" in tsets:
+        parts.append(_t("primary resource of the activity"))
+    if repriced:
+        parts.append(_t("costs of {n} other assignment(s) at the current price", n=len(repriced)))
+    plan = _join("; ", parts)
+    log = [{"operation": "add_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+            "keys": {"taskrsrc_id": row["taskrsrc_id"], "task_id": t["task_id"], "task_code": code,
+                     "resource": r["rsrc_short_name"] if r is not None else None,
+                     "role": ro["role_short_name"] if ro is not None else None},
+            "before": None, "after": {k: row[k] for k in ("target_qty", "remain_qty", "act_reg_qty", "cost_per_qty")},
+            "summary": plan}]
+    log += [{"operation": "reprice_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+             "keys": {"taskrsrc_id": x["taskrsrc_id"], "task_code": code}, "before": x["before"], "after": x["after"],
+             "summary": _t("{code}: costs at the current price", code=code)} for x in repriced]
+    return {"plan": plan, "projects": [], "log": log, "taskrsrc_id": row["taskrsrc_id"],
+            "_sum": (t["proj_id"], row["rsrc_id"], role_id)}
+
+
+def _asg_delete(con, project: str, it: Mapping, allow_actuals: bool, now: str) -> dict:
+    """Delete one assignment, its UDF values, cost, hour and code rows, as P6 does."""
+    if not isinstance(it, Mapping):
+        raise ValueError(_t("an item must be an object"))
+    bad = sorted(set(it) - ASG_REF_KEYS)
+    if bad:
+        raise ValueError(_t("unknown key(s) {bad}; allowed: {allowed}", bad=bad, allowed=sorted(ASG_REF_KEYS)))
+    a, t, label = _asg_find(con, project, it)
+    acols = _cols(con, "TASKRSRC")
+    act = float(a["act_reg_qty"] or 0) + (float(a["act_ot_qty"] or 0) if "act_ot_qty" in acols else 0.0)
+    if act > 0 and not allow_actuals:
+        raise ValueError(_t("{code} {label} has {actual:g} actual units, which would be lost (P6 asks the same): pass "
+                            "allow_actuals=True to delete it.", code=t["task_code"], label=label, actual=act))
+    tid = a["taskrsrc_id"]
+    deps = {}
+    if {"fk_id", "udf_type_id"} <= _cols(con, "UDFVALUE") and _cols(con, "UDFTYPE"):
+        n = con.execute("DELETE FROM UDFVALUE WHERE fk_id = ? AND udf_type_id IN (SELECT udf_type_id FROM UDFTYPE "
+                        "WHERE table_name = 'TASKRSRC')", (tid,)).rowcount
+        if n:
+            deps["UDFVALUE"] = n
+    for dt in ("TRSRCFIN", "RSRCHOUR", "ASGNMNTACAT"):
+        if "taskrsrc_id" in _cols(con, dt):
+            n = con.execute(f"DELETE FROM {dt} WHERE taskrsrc_id = ?", (tid,)).rowcount
+            if n:
+                deps[dt] = n
+    con.execute("DELETE FROM TASKRSRC WHERE taskrsrc_id = ?", (tid,))
+    kind = ASG_TASK_KIND.get(a["rsrc_type"]) if "rsrc_type" in acols else None
+    tsets = _task_units(con, t, kind, {"target": -float(a["target_qty"] or 0), "remain": -float(a["remain_qty"] or 0),
+                                       "act": -float(a["act_reg_qty"] or 0)})
+    primary = a["rsrc_id"] is not None and t["rsrc_id"] == a["rsrc_id"] and not con.execute(
+        "SELECT 1 FROM TASKRSRC WHERE task_id = ? AND rsrc_id = ?" + _alive(con, "TASKRSRC"),
+        (t["task_id"], a["rsrc_id"])).fetchone()
+    if primary:
+        tsets["rsrc_id"] = None  # P6 leaves the activity without a primary resource
+    if tsets:
+        _update(con, "TASK", {"task_id": t["task_id"]}, {**tsets, **_stamp_cols(con, "TASK", now, create=False)})
+    repriced = _asg_reprice(con, t["task_id"], now)
+    fmt = lambda v: f"{v:.6g}"  # noqa: E731
+    parts = [_t("{code}: delete {label}, {units} units", code=t["task_code"], label=label,
+                units=fmt(float(a["target_qty"] or 0)))]
+    if act:
+        parts.append(_t("{actual} actual units lost", actual=fmt(act)))
+    if deps:
+        parts.append(_t("with {rows}", rows=", ".join(f"{k} {v}" for k, v in deps.items())))
+    if primary:
+        parts.append(_t("the activity has no primary resource any more"))
+    if repriced:
+        parts.append(_t("costs of {n} other assignment(s) at the current price", n=len(repriced)))
+    plan = _join("; ", parts)
+    keep = ("rsrc_id", "role_id", "target_qty", "remain_qty", "act_reg_qty", "target_cost", "remain_cost", "act_reg_cost")
+    log = [{"operation": "delete_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+            "keys": {"taskrsrc_id": tid, "task_id": t["task_id"], "task_code": t["task_code"],
+                     "resource": a["rsrc_short_name"], "role": a["role_short_name"]},
+            "before": {k: a[k] for k in keep if k in acols}, "after": None, "summary": plan}]
+    log += [{"operation": "reprice_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+             "keys": {"taskrsrc_id": x["taskrsrc_id"], "task_code": t["task_code"]}, "before": x["before"],
+             "after": x["after"], "summary": _t("{code}: costs at the current price", code=t["task_code"])}
+            for x in repriced]
+    return {"plan": plan, "projects": [], "log": log,
+            "_sum": (t["proj_id"], a["rsrc_id"], a["role_id"] if "role_id" in acols else None)}
+
+
+def _asg_swap(con, project: str, it: Mapping, now: str) -> dict:
+    """Put another resource (new_resource) or role (new_role) on an assignment, as P6 does when the Resource ID
+    of an assignment is changed."""
+    if any(it.get(k) is not None for k in ("budgeted_units", "actual_units", "remaining_units", "at_completion_units")):
+        raise ValueError(_t("Give new units or new_resource / new_role, not both, in one item."))
+    a, t, label = _asg_find(con, project, it)
+    code, acols = t["task_code"], _cols(con, "TASKRSRC")
+    if t["status_code"] != "TK_NotStart":
+        raise ValueError(_t("{code} is started: swapping the resource of a started activity is not handled (P6's "
+                            "rules for its actual units were not measured); do it in P6.", code=code))
+    sets: dict[str, Any] = {}
+    tsets: dict[str, Any] = {}
+    notes, projects = [], []
+    fmt = lambda v: f"{v:.6g}"  # noqa: E731
+    if it.get("new_role"):
+        ro = _named(con, "ROLES", "role_id", "role_short_name", str(it["new_role"]), _t("Role"))
+        if "role_id" not in acols:
+            raise ValueError(_t("This database has no role column on assignments."))
+        if a["role_id"] != ro["role_id"]:
+            sets["role_id"] = ro["role_id"]
+            notes.append(_t("role {old} -> {new}", old=a["role_short_name"] or "-", new=ro["role_short_name"]))
+    if it.get("new_resource"):
+        r2 = _named(con, "RSRC", "rsrc_id", "rsrc_short_name", str(it["new_resource"]), _t("Resource"))
+        if a["rsrc_id"] != r2["rsrc_id"]:
+            rate = float(_row_get(r2, "def_qty_per_hr", 1.0))
+            old_rate = float(_row_get(a, "remain_qty_per_hr", _row_get(a, "target_qty_per_hr", rate)))
+            dt = t["duration_type"] if "duration_type" in _cols(con, "TASK") else None
+            tq, rq = float(a["target_qty"] or 0), float(a["remain_qty"] or 0)
+            if dt in FIXED_RATE_TYPES and abs(rate - old_rate) > 1e-9:
+                raise ValueError(_t("{code} has duration type Fixed Units/Time and {new} works {rate:g} units/h instead "
+                                    "of {old:g}: P6's rule for this case was not measured; do it in P6.", code=code,
+                                    new=r2["rsrc_short_name"], rate=rate, old=old_rate))
+            sets.update(rsrc_id=r2["rsrc_id"], target_qty_per_hr=rate, remain_qty_per_hr=rate,
+                        rsrc_type=_row_get(r2, "rsrc_type", _row_get(a, "rsrc_type")),
+                        cost_per_qty_source_type="ST_Rsrc")
+            if dt in FIXED_UNITS_TYPES:  # units kept, the duration follows
+                if rate <= 0:
+                    raise ValueError(_t("{new} works 0 units/h: a Fixed Units activity would get no duration.",
+                                        new=r2["rsrc_short_name"]))
+                hours = [rq / rate] + [float(o["remain_qty"] or 0) / float(o["remain_qty_per_hr"])
+                                       for o in con.execute("SELECT remain_qty, remain_qty_per_hr FROM TASKRSRC WHERE "
+                                                            "task_id = ? AND taskrsrc_id <> ?" + _alive(con, "TASKRSRC"),
+                                                            (t["task_id"], a["taskrsrc_id"]))
+                                       if "remain_qty_per_hr" in acols and o["remain_qty_per_hr"]]
+                drtn = max(hours)
+                if abs(drtn - float(t["remain_drtn_hr_cnt"] or 0)) > 1e-9:
+                    tsets.update(target_drtn_hr_cnt=drtn, remain_drtn_hr_cnt=drtn)
+                    projects.append(t["proj_id"])
+                    hpd = float(t["hpd"] or 8) or 8.0
+                    notes.append(_t("Fixed Units: duration {old} -> {new} days (press F9 in P6)",
+                                    old=fmt(float(t["remain_drtn_hr_cnt"] or 0) / hpd), new=fmt(drtn / hpd)))
+            else:  # Fixed Duration types (and Fixed Units/Time at the same rate): units = rate x duration
+                sets.update(target_qty=rate * float(t["target_drtn_hr_cnt"] or 0),
+                            remain_qty=rate * float(t["remain_drtn_hr_cnt"] or 0))
+            price = _asg_price(con, {**{k.lower(): a[k] for k in a.keys()}, **sets})
+            sets["cost_per_qty"] = price
+            ok, nk = ASG_TASK_KIND.get(_row_get(a, "rsrc_type")), ASG_TASK_KIND.get(sets["rsrc_type"])
+            tq2, rq2 = sets.get("target_qty", tq), sets.get("remain_qty", rq)
+            if ok == nk:
+                tsets.update(_task_units(con, t, nk, {"target": tq2 - tq, "remain": rq2 - rq}))
+            else:
+                tsets.update(_task_units(con, t, ok, {"target": -tq, "remain": -rq}))
+                tsets.update(_task_units(con, t, nk, {"target": tq2, "remain": rq2}))
+            if t["rsrc_id"] == a["rsrc_id"]:
+                tsets["rsrc_id"] = r2["rsrc_id"]  # the primary resource follows
+            notes.insert(0, _t("{old} -> {new}, {units} units at {rate}/h", old=a["rsrc_short_name"] or "-",
+                               new=r2["rsrc_short_name"], units=fmt(tq2), rate=fmt(rate)))
+    sets = {k: v for k, v in sets.items() if k in acols}
+    if not sets:
+        raise _Refused(_t("Nothing to change: {code} {label} already has that resource and role.", code=code,
+                          label=label))
+    _update(con, "TASKRSRC", {"taskrsrc_id": a["taskrsrc_id"]}, {**sets, **_stamp_cols(con, "TASKRSRC", now, create=False)})
+    if tsets:
+        _update(con, "TASK", {"task_id": t["task_id"]}, {**tsets, **_stamp_cols(con, "TASK", now, create=False)})
+    repriced = _asg_reprice(con, t["task_id"], now)
+    if repriced:
+        notes.append(_t("costs of {n} assignment(s) at the current price", n=len(repriced)))
+    plan = _join("; ", [_t("{code} {label}: {changes}", code=code, label=label, changes=_join("; ", notes))])
+    log = [{"operation": "swap_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+            "keys": {"taskrsrc_id": a["taskrsrc_id"], "task_id": t["task_id"], "task_code": code},
+            "before": {**{k: a[k] for k in sets}, **{f"TASK.{k}": t[k] for k in tsets}},
+            "after": {**sets, **{f"TASK.{k}": v for k, v in tsets.items()}}, "summary": plan}]
+    log += [{"operation": "reprice_assignment", "proj_id": t["proj_id"], "table": "TASKRSRC",
+             "keys": {"taskrsrc_id": x["taskrsrc_id"], "task_code": code}, "before": x["before"], "after": x["after"],
+             "summary": _t("{code}: costs at the current price", code=code)} for x in repriced
+            if x["taskrsrc_id"] != a["taskrsrc_id"]]
+    return {"plan": plan, "projects": projects, "log": log,
+            "_sum": (t["proj_id"], sets.get("rsrc_id", a["rsrc_id"]), sets.get("role_id", a["role_id"] if "role_id" in acols else None))}
+
+
+def _rsrc_create(con, resource_id: str, name: str, resource_type: str, parent: Optional[str], calendar: Optional[str],
+                 price: Optional[float], max_units_per_hour: float, units_per_hour: float, role: Optional[str],
+                 now: str) -> tuple[dict, dict, list[str]]:
+    """Insert a resource as P6's Enterprise > Resources > Add does: RSRC under parent (else at the top), the
+    parent's calendar unless one is named (else the default global calendar), one RSRCRATE row from 1 January of
+    this year. Returns (RSRC row, RSRCRATE row or None, plan lines)."""
+    rid = (resource_id or "").strip()
+    if not rid or rid != resource_id or any(ord(ch) < 32 for ch in rid):
+        raise ValueError(_t("resource_id: a Resource ID without surrounding spaces or control characters"))
+    limit = _prefer(con, "rsrc_short_len") or 20
+    if len(rid) > limit:
+        raise ValueError(_t("Resource ID is limited to {limit} characters in this database.", limit=limit))
+    if not (name or "").strip():
+        raise ValueError(_t("name is required"))
+    if resource_type not in RSRC_TYPES:
+        raise ValueError(_t("resource_type must be one of {allowed}", allowed=list(RSRC_TYPES)))
+    for v, k in ((price, "price_per_unit"), (max_units_per_hour, "max_units_per_hour"),
+                 (units_per_hour, "default_units_per_hour")):
+        if v is not None and (isinstance(v, bool) or _num(v) is None or _num(v) < 0):
+            raise ValueError(_t("{k} must be a number, 0 or more (not {value!r})", k=k, value=v))
+    if con.execute("SELECT 1 FROM RSRC WHERE lower(rsrc_short_name) = lower(?)" + _alive(con, "RSRC"), (rid,)).fetchone():
+        raise ValueError(_t("Resource ID {rid!r} already exists.", rid=rid))
+    par = _named(con, "RSRC", "rsrc_id", "rsrc_short_name", parent, _t("Parent resource")) if parent else None
+    rc = _cols(con, "RSRC")
+    if calendar:
+        cals = con.execute("SELECT clndr_id, clndr_type FROM CALENDAR WHERE clndr_name = ? AND proj_id IS NULL"
+                           + _alive(con, "CALENDAR"), (calendar,)).fetchall()
+        if len(cals) != 1:
+            raise ValueError(_t("Calendar {calendar!r} not found among the global and resource calendars",
+                                calendar=calendar) if not cals else
+                             _t("Calendar name {calendar!r} is used {n} times", calendar=calendar, n=len(cals)))
+        clndr = cals[0][0]
+    elif par is not None and _row_get(par, "clndr_id") is not None:
+        clndr = par["clndr_id"]
+    else:
+        d = con.execute("SELECT clndr_id FROM CALENDAR WHERE default_flag = 'Y'" + _alive(con, "CALENDAR")).fetchone() \
+            if "default_flag" in _cols(con, "CALENDAR") else None
+        clndr = d[0] if d else None
+    ro = _named(con, "ROLES", "role_id", "role_short_name", role, _t("Role")) if role else None
+    base = con.execute("SELECT curr_id FROM CURRTYPE WHERE base_exch_rate = 1" + _alive(con, "CURRTYPE")).fetchone() \
+        if "base_exch_rate" in _cols(con, "CURRTYPE") else None
+    row = {"rsrc_id": _next_key(con, "RSRC", "rsrc_id"), "parent_rsrc_id": par["rsrc_id"] if par is not None else None,
+           "clndr_id": clndr, "role_id": ro["role_id"] if ro is not None else None, "guid": _guid(), "rsrc_seq_num": 0,
+           "rsrc_name": name.strip(), "rsrc_short_name": rid,
+           "def_qty_per_hr": float(_num(units_per_hour) if units_per_hour is not None else 1.0),
+           "cost_qty_type": "QT_Hour", "active_flag": "Y", "auto_compute_act_flag": "Y", "def_cost_qty_link_flag": "Y",
+           "ot_flag": "N", "curr_id": base[0] if base else None, "rsrc_type": RSRC_TYPES[resource_type],
+           "timesheet_flag": "N"}
+    _insert(con, "RSRC", {**{k: v for k, v in row.items() if k in rc}, **_stamp_cols(con, "RSRC", now, create=True)})
+    rate = None
+    if _cols(con, "RSRCRATE"):
+        rate = {"rsrc_rate_id": _next_key(con, "RSRCRATE", "rsrc_rate_id"), "rsrc_id": row["rsrc_id"],
+                "cost_per_qty": float(_num(price) if price is not None else 0.0),
+                "max_qty_per_hr": float(_num(max_units_per_hour) if max_units_per_hour is not None else 1.0),
+                "start_date": now[:4] + "-01-01 00:00:00"}
+        _insert(con, "RSRCRATE", {**{k: v for k, v in rate.items() if k in _cols(con, "RSRCRATE")},
+                                  **_stamp_cols(con, "RSRCRATE", now, create=True)})
+    cal_name = con.execute("SELECT clndr_name FROM CALENDAR WHERE clndr_id = ?", (clndr,)).fetchone() if clndr else None
+    plan = [_t("Create resource {rid} '{name}' ({kind}) under {parent}", rid=rid, name=row["rsrc_name"],
+               kind=resource_type, parent=par["rsrc_short_name"] if par is not None else _t("the top level")),
+            _t("Calendar: {calendar}; default units/time {rate}/h", calendar=cal_name[0] if cal_name else _t("none"),
+               rate=f"{row['def_qty_per_hr']:g}")]
+    if rate is not None:
+        plan.append(_t("Price {price}/unit, max units/time {max}/h, from {start}", price=f"{rate['cost_per_qty']:g}",
+                       max=f"{rate['max_qty_per_hr']:g}", start=rate["start_date"][:10]))
+    if ro is not None:
+        plan.append(_t("Primary role: {role}", role=ro["role_short_name"]))
+    return row, rate, plan

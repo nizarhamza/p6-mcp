@@ -40,7 +40,8 @@ GROUPS: list[tuple[str, list[str]]] = [
                         "p6_eppm_push", "p6_eppm_schedule"]),
     ("P6 Professional on SQL Server or Oracle", ["p6_pmdb_refresh"]),
     ("Edits (off by default)", ["p6_update_activities", "p6_import_progress", "p6_add_activities",
-                                "p6_update_assignments", "p6_update_udfs", "p6_update_activity_codes",
+                                "p6_update_assignments", "p6_add_assignments", "p6_delete_assignments",
+                                "p6_create_resource", "p6_update_udfs", "p6_update_activity_codes",
                                 "p6_move_activities", "p6_add_relationships", "p6_update_relationships",
                                 "p6_delete_relationships", "p6_set_schedule_options", "p6_create_eps",
                                 "p6_create_baseline", "p6_set_baseline", "p6_delete_activity", "p6_delete_project"]),
@@ -122,8 +123,12 @@ SUMMARY = {
     "p6_import_progress": "Progress update from a CSV or Excel file (actual dates, remaining duration, physical "
                           "%), columns matched automatically or mapped, the mapping remembered per project",
     "p6_add_activities": "Creates activities with their relationships in one all-or-nothing change (F9 afterwards)",
-    "p6_update_assignments": "Sets budgeted, actual or remaining units of one or many resource assignments in one "
-                             "all-or-nothing change",
+    "p6_update_assignments": "Sets budgeted, actual or remaining units of resource assignments, or swaps their "
+                             "resource or role, in one all-or-nothing change",
+    "p6_add_assignments": "Assigns resources or roles to activities in one change, with P6's units, prices and "
+                          "primary resource",
+    "p6_delete_assignments": "Removes resource or role assignments in one change, as P6 does",
+    "p6_create_resource": "Creates a resource (labor, nonlabor or material) with its calendar and price",
     "p6_update_udfs": "Sets or clears one or many activity UDF values in one change",
     "p6_update_activity_codes": "Assigns, replaces or clears activity code values of many activities in one "
                                 "change",
