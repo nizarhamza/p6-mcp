@@ -41,6 +41,8 @@ from p6mcp.core.db import _alive, _cols
 from p6mcp.core.engine import _h2m, LINK_FROM, LINK_TO, _shift_w, _wm
 from p6mcp.core.explain import OOS_TEXT
 from p6mcp.core.props import _sched_options
+from p6mcp.core.leveling import LEVEL_TOL_H, _level_gaps, _remaining_delays
+from p6mcp.tools.reporting import p6_resource_loading
 from p6mcp.core.writes import (
     _act_update, _batch, _batch_commit, MAX_BATCH, _rel_delete, _rel_update, _write_session,
 )
@@ -55,7 +57,8 @@ def p6_cpm_validate(project: ProjectId, offset: Offset = 0, limit: Limit = 50) -
     all five (dates within a minute, float within 3 minutes); trusted at >= 0.99 (p6_schedule_whatif and DCMA
     critical_path_test need it). Page of mismatched activities: differences (stored, engine; also as text),
     probable_cause, cause_class, evidence, inherited_from (the neighbour it inherits from), context (the inputs).
-    cause_class: stale_f9 (changed after the last F9: dates out of date, not wrong), data (invalid input), engine
+    cause_class: leveled (resource leveling moved the dates: p6_leveling_check), stale_f9 (changed after the last
+    F9: dates out of date, not wrong), data (invalid input), engine
     (same inputs, another result: rule named), unknown (never guessed); cause_counts. stale_f9 / _detail: what
     changed since (press F9 or use a frozen copy before trusting it). Also project_context, other_fields (free
     float, longest path, float path; not in match_rate), rules, engine_version. Pages end early (page_note) past
@@ -965,3 +968,120 @@ def p6_fix_out_of_sequence(project: ProjectId, fixes: Optional[OosFixes] = None,
         if res.get("applied"):
             res["next"] = _t("Open P6 and press F9, then run p6_out_of_sequence again to see what is left.")
         return res
+
+
+# ----------------------------------------------------------------- leveling check (4.1.0, plan F11)
+
+PRIORITY_LABELS = {"PT_Top": "top", "PT_High": "high", "PT_Normal": "normal", "PT_Low": "low", "PT_Lowest": "lowest"}
+LEVEL_OPTIONS = {"level_all_rsrc_flag": "level_all_resources", "level_keep_sched_date_flag": "preserve_early_late_dates",
+                 "level_within_float_flag": "level_within_total_float", "level_float_thrs_cnt": "preserve_min_float_h",
+                 "level_over_alloc_pct": "max_over_allocation_pct", "level_outer_assign_flag": "consider_other_projects",
+                 "level_outer_assign_priority": "other_projects_priority", "levelprioritylist": "priorities"}
+LEVEL_NOTE = ("P6 stores no leveling date and keeps its leveling options whether or not leveling ran, so leveling is "
+              "read from the dates: remaining early dates later than the early dates (leveled with \"Preserve "
+              "scheduled early and late dates\", P6's default), or early dates later than the logic, constraints and "
+              "data date allow from the predecessors' stored dates on activities with resources (leveled without it). "
+              "own_delay_d: the delay leveling gave the activity itself; delay_d also counts what it inherits from "
+              "its predecessors. This server's CPM engine does not level: p6_cpm_validate classes the differences "
+              "leveling leaves as cause leveled.")
+
+
+@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
+def p6_leveling_check(project: ProjectId, offset: Offset = 0, limit: Limit = 50) -> dict:
+    """Resource leveling of a project, read only: whether it was leveled and how (mode: remaining_dates when P6
+    preserved the early and late dates, early_dates when it moved them), one page of the activities leveling moved
+    (largest delay first: delay_d in days of the activity's calendar, own_delay_d the part leveling gave the
+    activity itself, unleveled and leveled start and finish, total float, beyond_late_finish_d, leveling priority,
+    resources); finish (unleveled and leveled, delta in calendar and working days); counts (moved, own, beyond late
+    finish, activities by leveling priority); project_priority; options (the stored leveling options and priority
+    list); over_allocation (p6_resource_loading per week on the stored remaining dates: periods and resources over
+    their limit, resources without a limit); note."""
+    _check_page(offset, limit)
+    con = _connect()
+    pid = _project_id(con, project)
+    con.execute("BEGIN")
+    try:
+        cpm, tk = _cpm_load(con, pid)
+        run = _cpm_run(cpm, tk)
+        rem = _remaining_delays(con, pid, cpm)
+        opts, src = _sched_options(con, pid)
+        pc = _cols(con, "PROJECT")
+        prio = con.execute("SELECT priority_num FROM PROJECT WHERE proj_id = ?", (pid,)).fetchone()[0] \
+            if "priority_num" in pc else None
+        tcols = _cols(con, "TASK")
+        pt = dict(con.execute("SELECT task_id, priority_type FROM TASK WHERE proj_id = ?" + _alive(con, "TASK"),
+                              (pid,)).fetchall()) if "priority_type" in tcols else {}
+        rsrc: dict = {}
+        if _cols(con, "TASKRSRC") and _cols(con, "RSRC"):
+            for tid, code in con.execute("SELECT a.task_id, r.rsrc_short_name FROM TASKRSRC a JOIN RSRC r ON "
+                                         "r.rsrc_id = a.rsrc_id JOIN TASK t ON t.task_id = a.task_id WHERE t.proj_id = ?"
+                                         + _alive(con, "TASKRSRC", "a") + _alive(con, "TASK", "t")
+                                         + " ORDER BY r.rsrc_short_name", (pid,)):
+                rsrc.setdefault(tid, []).append(code)
+    finally:
+        con.rollback()
+    T = cpm.t
+    if rem:  # early dates preserved: the remaining early dates carry the leveling
+        mode = "remaining_dates"
+        dates = {n: (v[1], v[2]) for n, v in rem.items()}
+        own = _level_gaps(cpm, run, dates=dates)
+        moved = {n: (v[0], T[n]["early_start_date"], T[n]["early_end_date"], v[1], v[2]) for n, v in rem.items()}
+    else:
+        own = _level_gaps(cpm, run)
+        mode = "early_dates" if own else None
+        moved = {}
+        if own:  # every open activity the leveled early dates moved past the engine's unleveled ones
+            for n, d in T.items():
+                r = run.get(n)
+                if r is None or d["status_code"] == "TK_Complete" or d["task_type"] in SUMMARY_TYPES:
+                    continue
+                key, col = ("ef", "early_end_date") if d["status_code"] == "TK_Active" else ("es", "early_start_date")
+                if r[key] is None or d[col] is None or d[col] <= r[key]:
+                    continue
+                h = cpm._time(d).work_hours(r[key], d[col]) if cpm._time(d) is not None else 0
+                if h > LEVEL_TOL_H:
+                    moved[n] = (round(h, 4), r["es"], r["ef"], d["early_start_date"], d["early_end_date"])
+    rows = []
+    for n, (h, us, uf, ls, lf) in moved.items():
+        d = T[n]
+        late = d["late_end_date"]
+        beyond = None
+        if lf is not None and late is not None and lf > late:
+            beyond = _days(cpm._time(d).work_hours(late, lf), d["hpd"])
+        rows.append({"task_code": d["task_code"], "task_name": d["task_name"], "status_code": d["status_code"],
+                     "leveling_priority": PRIORITY_LABELS.get(pt.get(n), pt.get(n)), "resources": rsrc.get(n, []),
+                     "delay_d": _days(h, d["hpd"]), "own_delay_d": _days(own.get(n, 0.0), d["hpd"]),
+                     "unleveled_start": _fmt_dt(us), "unleveled_finish": _fmt_dt(uf),
+                     "leveled_start": _fmt_dt(ls), "leveled_finish": _fmt_dt(lf),
+                     "total_float_d": _days(d["total_float_hr_cnt"], d["hpd"]), "beyond_late_finish_d": beyond})
+    rows.sort(key=lambda r: (-(r["delay_d"] or 0), r["task_code"]))
+    finish = None
+    if moved:
+        unl = max((v[2] for v in moved.values() if v[2] is not None), default=None)
+        unl = max([x for x in [unl, cpm.finish(run)[1]] if x is not None]) if mode == "early_dates" else \
+            max([x for x in [unl] + [T[n]["early_end_date"] for n in T if T[n]["status_code"] != "TK_Complete"]
+                 if x is not None])
+        lev = max([x for x in [v[4] for v in moved.values()] + [T[n]["early_end_date"] for n in T
+                                                                  if T[n]["status_code"] != "TK_Complete"]
+                   if x is not None])
+        cal = cpm.pcal if cpm.pcal is not None and not getattr(cpm.pcal, "error", None) else None
+        finish = {"unleveled": _fmt_dt(unl), "leveled": _fmt_dt(lev),
+                  "delta_cd": round((lev - unl).total_seconds() / 86400, 2) + 0.0,
+                  "delta_wd": None if cal is None else round(cal.work_days(unl, lev), 2) + 0.0}
+    by_prio: dict = {}
+    for n, d in T.items():
+        if d["status_code"] != "TK_Complete" and d["task_type"] not in SUMMARY_TYPES:
+            k = PRIORITY_LABELS.get(pt.get(n), pt.get(n) or "normal")
+            by_prio[k] = by_prio.get(k, 0) + 1
+    load = p6_resource_loading(project=project, period="week", limit=1)["counts"]
+    out = _slice(rows, offset, limit)
+    out.update(project=project, leveled=bool(moved), mode=mode, finish=finish,
+               counts={"moved": len(moved), "own_delay": sum(1 for n in moved if n in own),
+                       "beyond_late_finish": sum(1 for r in rows if r["beyond_late_finish_d"]),
+                       "open_by_priority": by_prio},
+               project_priority=prio,
+               options={"source": src, **{v: opts.get(k) for k, v in LEVEL_OPTIONS.items()}},
+               over_allocation={"period": "week", "over_allocated_periods": load.get("over_allocated_periods"),
+                                "resources_over": load.get("resources_over"), "no_limit": load.get("no_limit")},
+               note=_t(LEVEL_NOTE))
+    return out

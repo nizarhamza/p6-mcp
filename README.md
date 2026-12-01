@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-81 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+82 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 39 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -256,6 +256,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  | yes |
 | `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  | yes |
 | `p6_out_of_sequence` | Out-of-sequence links with fix proposals and the effect of retained logic, progress override and actual dates on the finish and float (read only) | Read |  | yes |
+| `p6_leveling_check` | Whether a project was resource leveled, the activities leveling moved and by how much, the leveled finish, priorities, options and the over-allocation left | Read |  | yes |
 
 **Progress and reporting**
 

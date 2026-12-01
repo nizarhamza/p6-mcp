@@ -9,6 +9,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Callable, Mapping, Optional, get_args
 
+from p6mcp.core.leveling import _level_gaps
 from p6mcp.core.constants import (
     ACT_LINKS_CAP, ACT_TYPES, CSTR_FINISH, _cstr_label, CSTR_TYPES, HARD_CSTR_SET, HPD_SQL, REL_TYPES_REV,
 )
@@ -35,7 +36,7 @@ CPM_DIFF_LABELS = {"es": _t("early start"), "ef": _t("early finish"), "ls": _t("
 F9_SAVE_TOL = timedelta(minutes=5)  # rows stamped this long after last_schedule_date count as the F9 save
 IMPORT_WINDOW = timedelta(minutes=10)  # no import entry in the edit log: rows this long after the project's creation
 STALE_SAMPLE = 10  # Activity IDs listed per kind of change in stale_f9_detail
-CAUSE_CLASSES = ("stale_f9", "data", "engine", "unknown")  # precedence of p6_cpm_validate cause_class
+CAUSE_CLASSES = ("leveled", "stale_f9", "data", "engine", "unknown")  # precedence of p6_cpm_validate cause_class
 CTX_LINKS = 10  # relationships listed per side in a context block
 CTX_WINDOW_WD = 10  # working days each side of the differing date for the non-work days of a context block
 OOS_TEXT = {"retained": _t("retained logic"), "override": _t("progress override"), "actual": _t("actual dates"),
@@ -298,10 +299,11 @@ def _engine_rules(cpm: _Cpm, n: int, bad: Mapping, plan: dict, by_p: dict) -> li
     return out
 
 
-def _cpm_classify(cpm: _Cpm, mism: dict, ev: dict, never: bool) -> dict[int, dict]:
+def _cpm_classify(cpm: _Cpm, mism: dict, ev: dict, never: bool, lev: Optional[dict] = None) -> dict[int, dict]:
     """{task_id: {cause_class, probable_cause, evidence, inherited_from}} of each mismatched activity.
-    Precedence: stale_f9 (own inputs, or the project's, changed after the F9), data (invalid input), the class
-    of the mismatched neighbour it inherits the difference from, engine (a rule of its own named), unknown."""
+    Precedence: leveled (lev: {task_id: hours} of the activity's own leveling delay, core.leveling._level_gaps),
+    stale_f9 (own inputs, or the project's, changed after the F9), data (invalid input), the class of the
+    mismatched neighbour it inherits the difference from, engine (a rule of its own named), unknown."""
     T = cpm.t
     plan = cpm._plan_cache()
     by_s, by_p = {}, {}
@@ -332,7 +334,11 @@ def _cpm_classify(cpm: _Cpm, mism: dict, ev: dict, never: bool) -> dict[int, dic
                             at=_fmt_dt(dt)))
         data = [_t("no F9 recorded (last_schedule_date empty): the stored dates are no oracle")] if never else []
         data += _data_issues(cpm, n, by_s)
-        own[n] = {"stale": stale, "data": data, "rules": _engine_rules(cpm, n, mism[n], plan, by_p), "ext": n in ext}
+        lv = [_t("it starts {days:g} d later than its predecessors' stored dates, its constraints and the data date "
+                 "allow, with resources assigned: a resource leveling delay (this server's engine does not level)",
+                 days=_days(lev[n], d["hpd"]))] if lev and n in lev else []
+        own[n] = {"stale": stale, "data": data, "rules": _engine_rules(cpm, n, mism[n], plan, by_p), "ext": n in ext,
+                  "leveled": lv}
     rank = {c: i for i, c in enumerate(CAUSE_CLASSES)}
     cands: dict[int, list] = {}  # mismatched neighbours whose difference n can inherit: (task_id, side)
     for n, bad in mism.items():
@@ -345,11 +351,15 @@ def _cpm_classify(cpm: _Cpm, mism: dict, ev: dict, never: bool) -> dict[int, dic
         cands[n] = c
     out: dict[int, dict] = {}
     for n, o in own.items():
-        evidence = o["stale"] + o["data"] + o["rules"]
+        evidence = o["leveled"] + o["stale"] + o["data"] + o["rules"]
         if o["ext"]:
             evidence.append(_t("linked to another project (its stored dates are used)"))
         out[n] = {"cause_class": None, "probable_cause": None, "evidence": evidence, "inherited_from": None}
-        if o["stale"]:
+        if o["leveled"]:
+            out[n].update(cause_class="leveled", probable_cause=_t(
+                "resource leveling: {why}. The stored dates are leveled dates, not an error (p6_leveling_check)",
+                why=o["leveled"][0]))
+        elif o["stale"] and not lev:  # on a leveled project the rows first inherit leveled from their neighbours
             out[n].update(cause_class="stale_f9", probable_cause=_t(
                 "changed after the last F9: {changes}. The stored dates are out of date, not wrong: press F9 in P6 first",
                 changes=_join("; ", o["stale"][:3])))
@@ -382,6 +392,13 @@ def _cpm_classify(cpm: _Cpm, mism: dict, ev: dict, never: bool) -> dict[int, dic
                                  code=T[q]["task_code"], name=T[q]["task_name"], cause_class=out[q]["cause_class"]))
                 changed = True
     spread()
+    if lev:  # leveling wrote the dates after the F9: what does not inherit it keeps its own stale evidence
+        for n, o in own.items():
+            if out[n]["cause_class"] is None and o["stale"]:
+                out[n].update(cause_class="stale_f9", probable_cause=_t(
+                    "changed after the last F9: {changes}. The stored dates are out of date, not wrong: press F9 in P6 "
+                    "first", changes=_join("; ", o["stale"][:3])))
+        spread()
     for n, o in own.items():
         if out[n]["cause_class"] is None and o["rules"]:
             out[n].update(cause_class="engine", probable_cause=_t(
@@ -537,7 +554,9 @@ def _cpm_compare(cpm: _Cpm, res: dict, stale: bool, never: bool = False, ev: Opt
                 if res[n][k] is not None and d[col] is not None and abs(res[n][k] - d[col]) > CPM_TOL:
                     stats["completed_late_bad"] += 1
                     break
-    why = _cpm_classify(cpm, mism, ev if ev is not None else _stale_min(stale), never) if mism else {}
+    early = {n for n, bad in mism.items() if set(bad) & {"es", "ef"}}
+    lev = _level_gaps(cpm, res, early) if early else {}
+    why = _cpm_classify(cpm, mism, ev if ev is not None else _stale_min(stale), never, lev) if mism else {}
     rows = []
     for n, bad in mism.items():
         d = T[n]

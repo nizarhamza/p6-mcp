@@ -7,13 +7,22 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- Leveling check (plan F11): `p6_leveling_check` tells whether a project was leveled and how, read from the dates P6
+  leaves (P6 stores no leveling date): remaining early dates later than the early dates when the early and late
+  dates were preserved (P6's default), else early dates later than the logic, constraints and data date allow on
+  activities with resources. One page of the activities leveling moved (delay, the part leveling gave the activity
+  itself, unleveled and leveled dates, float, beyond the late finish, leveling priority, resources), the unleveled
+  and leveled finish, counts by leveling priority, the project leveling priority, the stored leveling options and
+  the over-allocation left. `p6_cpm_validate` gets the cause class `leveled`: an activity leveling delayed, and the
+  differences its neighbours inherit from it (before stale_f9, which leveling also triggers). Measured on two P6
+  samples (leveled with and without the early dates preserved). 82 tools.
 - Out-of-sequence fixes applied (plan F9): `p6_fix_out_of_sequence` applies the proposals of `p6_out_of_sequence`
   in one transaction, all or nothing: `fixes` (one fix per link: change_type, relax_lag, delete_link, or
   record_predecessor_progress with the real actual dates) or `fix` (change_type, relax_lag or delete_link for every
   out-of-sequence link it fits; the others are reported in skipped). The proposals are recomputed at the call, and
   the edits go through the functions of the relationship and activity tools. The dry run gives the effect from this
   server's CPM engine on the edited network, in the same transaction: project finish, out-of-sequence links,
-  critical and negative float counts before and after. 81 tools.
+  critical and negative float counts before and after.
 - Steps, notebooks and expenses writes (plan F7): `p6_update_steps`, `p6_update_notebooks` and
   `p6_update_expenses` add, change or delete activity steps (name, weight, % complete, completed, description),
   notebook topics (written from plain text, replaced, appended to or deleted) and expenses (category, cost account,

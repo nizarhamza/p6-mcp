@@ -64,6 +64,7 @@ Facts an assistant should get right:
 - `p6_redundant_links`: Links that are candidates for removal (transitive, duplicate, to completed work) (read)
 - `p6_progress_check`: Out-of-sequence progress and status inconsistencies (read)
 - `p6_out_of_sequence`: Out-of-sequence links with fix proposals and the effect of retained logic, progress override and actual dates on the finish and float (read only) (read)
+- `p6_leveling_check`: Whether a project was resource leveled, the activities leveling moved and by how much, the leveled finish, priorities, options and the over-allocation left (read)
 
 ### Progress and reporting
 

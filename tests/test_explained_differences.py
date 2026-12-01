@@ -50,7 +50,7 @@ def row(v, code):
 def test_the_frozen_copy_is_not_stale(p6):
     v = validate(p6)
     assert v["total"] == 0 and v["match_rate"] == 1.0 and v["stale_f9"] is False and v["page_note"] is None
-    assert v["cause_counts"] == {"stale_f9": 0, "data": 0, "engine": 0, "unknown": 0}
+    assert v["cause_counts"] == {"leveled": 0, "stale_f9": 0, "data": 0, "engine": 0, "unknown": 0}
     d = v["stale_f9_detail"]
     assert d["changed_after"] == "2026-03-02 09:20:00" and d["basis"].startswith("last F9 + 5 min")
     assert d["activities_changed"] == {"count": 0, "sample": []} and d["latest_change"] is None
@@ -72,7 +72,7 @@ def test_a_change_after_the_f9_is_stale_f9(p6):
     assert a["cause_class"] == "stale_f9" and a["inherited_from"] is None
     assert a["evidence"][0] == f"the activity was changed at {AFTER}"
     assert all(r["cause_class"] == "stale_f9" for r in v["rows"])
-    assert v["cause_counts"] == {"stale_f9": v["total"], "data": 0, "engine": 0, "unknown": 0}
+    assert v["cause_counts"] == {"leveled": 0, "stale_f9": v["total"], "data": 0, "engine": 0, "unknown": 0}
     succ = row(v, "A1030")
     assert succ["inherited_from"] == {"task_code": "A1020", "task_name": "Procurement"}
     assert succ["probable_cause"].startswith("inherits the early date difference of A1020 - Procurement")
@@ -126,7 +126,7 @@ def test_same_inputs_another_result_is_engine_or_unknown(p6):
     v = validate(p6)
     e, u = row(v, "A1060"), row(v, "A1040")
     assert v["total"] == 2 and v["stale_f9"] is False
-    assert v["cause_counts"] == {"stale_f9": 0, "data": 0, "engine": 1, "unknown": 1}
+    assert v["cause_counts"] == {"leveled": 0, "stale_f9": 0, "data": 0, "engine": 1, "unknown": 1}
     assert e["cause_class"] == "engine" and "Start On or After constraint" in e["probable_cause"]
     assert e["context"]["activity"]["constraint"] == {"type": "Start On or After", "date": "2026-02-02 08:00:00"}
     assert u["cause_class"] == "unknown" and u["probable_cause"].startswith("unknown:")

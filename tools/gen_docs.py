@@ -29,7 +29,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("Critical path and float", ["p6_critical_path", "p6_driving_path", "p6_float_paths", "p6_float_origin",
                                  "p6_float_analysis"]),
     ("Schedule quality", ["p6_health_check", "p6_dangling", "p6_redundant_links",
-                          "p6_progress_check", "p6_out_of_sequence"]),
+                          "p6_progress_check", "p6_out_of_sequence", "p6_leveling_check"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
                                 "p6_resource_loading", "p6_list_expenses", "p6_export_dashboard",
                                 "p6_export_lookahead"]),
@@ -142,6 +142,8 @@ SUMMARY = {
     "p6_create_eps": "Creates an EPS node",
     "p6_create_baseline": "Saves a copy of a project as a new baseline, as P6 does, optionally assigned as its "
                           "project or user baseline",
+    "p6_leveling_check": "Whether a project was resource leveled, the activities leveling moved and by how much, the "
+                         "leveled finish, priorities, options and the over-allocation left",
     "p6_fix_out_of_sequence": "Applies chosen out-of-sequence fixes in one transaction, with the engine's effect "
                               "on the finish",
     "p6_update_steps": "Adds, changes or deletes activity steps, with the physical % P6 derives from them",
