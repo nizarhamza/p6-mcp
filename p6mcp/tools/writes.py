@@ -1,5 +1,5 @@
 """Edit tools: relationships, activities, assignments, UDF values, activity code values, WBS moves,
-activity delete, calendars."""
+activity delete, calendars, steps, notebooks and expenses."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from p6mcp.core import state as _state
 from p6mcp.core.calendar_edit import (
     CAL_USERS_LISTED, SHARED_TYPES, _cal_edit, _cal_target, _cal_users, _type_label,
 )
+from p6mcp.core.details import _expense_set, _note_set, _step_set, _steps_physical
 from p6mcp.core.constants import ACT_LINKS_CAP, MAX_ROWS, STATUS_NAMES, TYPE_NAMES
 from p6mcp.registry import (
-    ActEdits, CalDays, CalWorkDays, HoursPer, WorkWeek, Year, ActivityId, ActSet, ActWhere, AsgEdits, AsgNews, AsgPick, AsgRefs, AsgSet, CodeSet, ExcludeCodes,
+    ActEdits, CalDays, ExpenseEdits, ExpenseSet, NoteEdits, NoteSet, StepEdits, StepSet, CalWorkDays, HoursPer, WorkWeek, Year, ActivityId, ActSet, ActWhere, AsgEdits, AsgNews, AsgPick, AsgRefs, AsgSet, CodeSet, ExcludeCodes,
     LinkEdits, LinkIds, LinkNews, LinkRefs, NewActivities, ProjectId, ResourceType, _tool, UdfEdits, UdfSet, WbsSet,
 )
 from p6mcp.core.db import _alive, _cols, _connect, _now_str, _project_id, _task
@@ -496,3 +497,94 @@ def p6_update_calendar(calendar: str, project: Optional[ProjectId] = None, add_h
                              projects=_join(", ", [u["project"] for u in users["projects"][:CAL_USERS_LISTED]])
                              or "-")
         return res
+
+
+# ----------------------------------------------------------------- steps, notebooks and expenses (4.1.0, plan F7)
+
+def _detail_batch(project: str, items, where, exclude, values, keys, confirm: bool, one, head, after=None) -> dict:
+    """Shared body of the step, notebook and expense tools: a _batch (all or nothing) whose items come from items or
+    where= / exclude= / set=; after(con, results) -> (plan tail, log entries, extra result keys) runs inside it."""
+    with _write_session(confirm) as (con, backup):
+        _project_id(con, project)
+        items, flt = _where_items(con, project, items, where, exclude, values, keys)
+        done: list[dict] = []
+
+        def apply_one(i: int, it) -> dict:
+            r = one(con, project, it)
+            done.append(r)
+            return r
+
+        b = _batch(con, items, apply_one)
+        for rep, it in zip(b["items"], items, strict=False):
+            rep["item"] = it
+        tail, log, extra = after(con, done) if after else ([], [], {})
+        b["log"] += log
+        res = _batch_commit(con, b, confirm, _where_head(head(len(items)), flt), backup, tail=tail)
+        res.update(extra)
+        return _with_filter(res, flt)
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_update_steps(project: ProjectId, items: Optional[StepEdits] = None, where: Optional[ActWhere] = None,
+                    exclude: Optional[ExcludeCodes] = None, set: Optional[StepSet] = None,
+                    confirm: bool = False) -> dict:
+    """Add, change or delete activity steps (P6's Steps tab) in one transaction (all or nothing). Item: {task_code,
+    step (name; the new name with action add) or proc_id (p6_get_activity steps), action add / update (default) /
+    delete, new_name, weight (default 1), pct_complete (0 to 100), completed (true = 100 %), description (plain
+    text)}. A new step goes last. When the project computes physical % from steps (P6 option "Activity percent
+    complete based on activity steps"), each touched activity's physical % becomes sum(weight x step %) /
+    sum(weight), as P6 does. Deletes are hard deletes, as in P6. Steps move no date: no F9 needed. Or where= (the
+    p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys without task_code): one item per
+    matched activity, at most 500; the dry run lists them (filter)."""
+    def after(con, done):
+        tasks = {r["_task"][0]: r["_task"][1:] for r in done}
+        plan, log = _steps_physical(con, tasks)
+        return plan, log, {"physical_pct_changed": len(plan)}
+    res = _detail_batch(project, items, where, exclude, set, StepSet.__annotations__, confirm, _step_set,
+                        lambda n: _t("Change {n} step(s)", n=n), after)
+    if res.get("applied"):
+        res["next"] = _t("Open P6 to see the steps (no F9 needed: steps move no date).")
+    return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_update_notebooks(project: ProjectId, items: Optional[NoteEdits] = None, where: Optional[ActWhere] = None,
+                        exclude: Optional[ExcludeCodes] = None, set: Optional[NoteSet] = None,
+                        confirm: bool = False) -> dict:
+    """Write, append to or delete activity notebook topics (P6's Notebook tab) in one transaction (all or nothing).
+    Item: {task_code, topic (a notebook topic for activities, as in P6 Admin > Admin Categories), text (plain
+    text: a blank line starts a paragraph, a line break is kept), action set (default: write, replacing any text) /
+    append (new paragraphs after the text) / delete}. The text is stored as P6's notebook HTML. Notebooks move no
+    date: no F9 needed. Or where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys
+    without task_code): one item per matched activity, at most 500; the dry run lists them (filter)."""
+    res = _detail_batch(project, items, where, exclude, set, NoteSet.__annotations__, confirm, _note_set,
+                        lambda n: _t("Change {n} notebook topic(s)", n=n))
+    if res.get("applied"):
+        res["next"] = _t("Open P6 to see the notebooks (no F9 needed).")
+    return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_update_expenses(project: ProjectId, items: Optional[ExpenseEdits] = None, where: Optional[ActWhere] = None,
+                       exclude: Optional[ExcludeCodes] = None, set: Optional[ExpenseSet] = None,
+                       confirm: bool = False) -> dict:
+    """Add, change or delete activity expenses (P6's Expenses tab) in one transaction (all or nothing). Item:
+    {task_code, expense (name; the new name with action add) or cost_item_id (p6_list_expenses), action add /
+    update (default) / delete, new_name, category (cost type), cost_account, budgeted_units, price_per_unit,
+    budgeted_cost (two of the three give the third; a cost alone keeps the units, 1 on an add), actual_cost,
+    remaining_cost, unit, accrual start / end / uniform (default uniform), auto_compute_actuals (default false),
+    vendor, po_number, description (plain text)}. Remaining cost when not given, as P6: on a not started activity it
+    follows the budget (budget - actual); on a started activity a budget change leaves it and an actual cost change
+    takes it from the at completion cost (or adds to it with the project option "Add Actual to Remaining"). Deletes
+    are hard deletes, as in P6. summaries_stale: P6's summary tables are never written (run Summarize in P6). Or
+    where= (the p6_query_activities filters), exclude= (Activity IDs) and set= (the item keys without task_code):
+    one item per matched activity, at most 500; the dry run lists them (filter)."""
+    def after(con, done):
+        sums = _summaries_stale(con, [r["_sum"] for r in done])
+        return _sum_plan(sums), [], {"summaries_stale": sums}
+    res = _detail_batch(project, items, where, exclude, set, ExpenseSet.__annotations__, confirm, _expense_set,
+                        lambda n: _t("Change {n} expense(s)", n=n), after)
+    if res.get("applied"):
+        res["next"] = _t("Open P6 to see the expenses; costs and earned value use them at once (no F9 needed for "
+                         "dates).")
+    return res

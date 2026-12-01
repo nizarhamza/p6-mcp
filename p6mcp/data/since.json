@@ -797,6 +797,16 @@
    },
    "since": "4.1.0"
   },
+  "p6_update_expenses": {
+   "args": {
+    "exclude": "4.1.0",
+    "items": "4.1.0",
+    "project": "4.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_update_integrity": {
    "args": {
     "detail": "3.8.0",
@@ -812,12 +822,32 @@
    },
    "since": "2.0.0"
   },
+  "p6_update_notebooks": {
+   "args": {
+    "exclude": "4.1.0",
+    "items": "4.1.0",
+    "project": "4.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_update_relationships": {
    "args": {
     "items": "1.0.0",
     "project": "1.0.0"
    },
    "since": "1.0.0"
+  },
+  "p6_update_steps": {
+   "args": {
+    "exclude": "4.1.0",
+    "items": "4.1.0",
+    "project": "4.1.0",
+    "set": "4.1.0",
+    "where": "4.1.0"
+   },
+   "since": "4.1.0"
   },
   "p6_update_udfs": {
    "args": {
