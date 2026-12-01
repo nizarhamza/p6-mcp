@@ -14,8 +14,8 @@ you allow it, its write tools change that database **directly, without P6's own 
 | `p6_delete_project` | whole projects (and their baselines), as a P6 delete does |
 | `p6_create_eps` | a new EPS node |
 | `p6_import_xer` | a new project, a baseline, or an update of an existing project from an XER file |
-| `p6_create_baseline` | a new baseline: a copy of a project (and optionally its project baseline) |
-| `p6_set_baseline` | the project baseline of a project |
+| `p6_create_baseline` | a new baseline: a copy of a project (and optionally its project or user baseline) |
+| `p6_set_baseline` | the project baseline of a project, and your primary user baseline (a P6 user setting) |
 | `p6_set_schedule_options` | a project's schedule options |
 | `p6_restore_backup` | replaces the database with one of its backups (a safety copy is taken first) |
 | `p6_backup_database` | writes a copy of the database to the backup folder |

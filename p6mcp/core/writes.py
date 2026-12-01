@@ -24,9 +24,9 @@ from p6mcp.registry import (
 )
 from p6mcp.core.db import (
     _alive, _backup, _cols, _connect, _days, _db_dt, _dict, _fmt_dt, _guard_write, _ids_sql, _insert, _next_key,
-    _next_keys, _now_str, _num, _parse_dt, _prefer, _project_id, _stamp_cols, _task, _write_refusal,
+    _next_keys, _now_str, _num, _parse_dt, _prefer, _project_id, _stamp_cols, _task, _update, _write_refusal,
 )
-from p6mcp.core.props import _lag_hpd, _lag_info, _props, _set_props
+from p6mcp.core.props import _blob_text, _lag_hpd, _lag_info, _p6_dump, _p6_tree
 from p6mcp.core.calendar import _calendars, _resolve_dt
 from p6mcp.core.editlog import _caller_tool, _log_ts, _log_write
 from p6mcp.core.wbs_codes import _code_tree, _code_type, _eps_nodes, _guid, _name_sep, _wbs_tree
@@ -1894,13 +1894,15 @@ def _delete_targets(con, names: list[str], include_baselines: bool, allow_templa
 # every table with a proj_id, task_id, wbs_id, assignment id or project code type of the project), gives each
 # row with its own key a new id from NEXTKEY and maps the ids between copied rows; ids of rows outside the
 # project (global calendars, resources, roles, code types, UDF types, the EPS node) are kept. Links to or from
-# other projects are not copied (as an XER export).
-BL_SKIP = frozenset({"PROJSHAR", "TSDELEGATE"})  # open-project locks and timesheet delegates: not project data
+# other projects are not copied (as an XER export). Measured against P6 25.12 (Maintain Baselines > Add, copy of the
+# current project, 2026-12-01): P6 keeps every GUID, copies the project calendar, does not copy PROJPROP (schedule
+# options), names the copy '<Project ID> - B<n>' and its project node '<name> - B<n>' (node short name kept), sets
+# add_date (today 00:00) and last_baseline_update_date (now) and stamps create and update dates.
+BL_SKIP = frozenset({"PROJSHAR", "TSDELEGATE", "PROJPROP"})  # locks, timesheet delegates, options (P6 leaves them)
 # Column -> the key column it refers to when the names differ (P6 names most foreign ids like the key itself;
 # parent_<key> is mapped too: parent_wbs_id, parent_actv_code_id).
 BL_ALIAS = {"pred_task_id": "task_id", "pred_proj_id": "proj_id", "base_clndr_id": "clndr_id"}
 BL_KEEP = frozenset({"orig_proj_id", "source_proj_id", "sum_base_proj_id", "delete_session_id"})  # set apart
-BL_KEY_ACTIVITY = "key_activity_for_multiple_longest_paths"
 
 
 def _bl_ref(col: str) -> str:
@@ -1932,9 +1934,9 @@ def _baselines_of(con, pid: int) -> list[dict]:
              "project_baseline": bool(cur and cur[0] == r[0])} for r in rows]
 
 
-def _bl_copy(con, pid: int, short: str, name: Optional[str], base_type_id: Optional[int], now: str
+def _bl_copy(con, pid: int, short: str, name: str, base_type_id: Optional[int], now: str
              ) -> tuple[int, dict[str, int], dict[str, int]]:
-    """Copy project pid as a baseline with Project ID short and project name name (None keeps it).
+    """Copy project pid as a baseline with Project ID short and project name name (the project WBS node's name).
     Returns (new proj_id, rows copied per table, rows left out per reason)."""
     _del_sets(con, [pid])
     keys = _bl_keys(con)
@@ -1979,7 +1981,6 @@ def _bl_copy(con, pid: int, short: str, name: Optional[str], base_type_id: Optio
     count = {}
     for t, (cols, data) in rows.items():
         fix = [(i, idmap[_bl_ref(c)]) for i, c in enumerate(cols) if c not in BL_KEEP and _bl_ref(c) in idmap]
-        gi = cols.index("guid") if "guid" in cols else None
         fk = cols.index("fk_id") if t == "UDFVALUE" and "fk_id" in cols else None
         ti = cols.index("udf_type_id") if fk is not None and "udf_type_id" in cols else None
         sets = {c: v for c, v in _stamp_cols(con, t, now, create=True).items()}
@@ -1987,9 +1988,11 @@ def _bl_copy(con, pid: int, short: str, name: Optional[str], base_type_id: Optio
         if t == "PROJECT":
             sets.update({"proj_short_name": short, "orig_proj_id": pid, "sum_base_proj_id": None,
                          "source_proj_id": None, "base_type_id": base_type_id, "checkout_flag": "N",
-                         "checkout_user_id": None, "checkout_date": None})
+                         "checkout_user_id": None, "checkout_date": None, "last_baseline_update_date": now,
+                         "add_date": now[:10] + now[10] + "00:00:00"})
         sets = [(cols.index(c), v) for c, v in sets.items() if c in cols]
         node = cols.index("proj_node_flag") if t == "PROJWBS" and "proj_node_flag" in cols else None
+        cal = cols.index("clndr_data") if t == "CALENDAR" and "clndr_data" in cols else None  # P6 writes UTF-8 bytes
         out = []
         for r in data:
             for i, m in fix:
@@ -1999,19 +2002,88 @@ def _bl_copy(con, pid: int, short: str, name: Optional[str], base_type_id: Optio
                 m = idmap.get(keys.get(udf_tab.get(r[ti]), ""), {})
                 if r[fk] in m:
                     r[fk] = m[r[fk]]
-            if gi is not None and r[gi]:
-                r[gi] = _guid()
             for i, v in sets:
                 r[i] = v
-            if node is not None and r[node] == "Y":
-                r[cols.index("wbs_short_name")] = short
-                if name is not None and "wbs_name" in cols:
-                    r[cols.index("wbs_name")] = name
+            if node is not None and r[node] == "Y" and "wbs_name" in cols:
+                r[cols.index("wbs_name")] = name
+            if cal is not None and isinstance(r[cal], str):
+                r[cal] = r[cal].encode("utf-8")
             out.append(r)
         con.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", out)
         count[t] = len(out)
-    # the key activity of the schedule options is a task_id inside the PROJPROP text
-    key = str(((_props(con, new_pid, "scheduling") or {}).get("attrs") or {}).get(BL_KEY_ACTIVITY) or "")
-    if key.isdigit() and int(key) in idmap.get("task_id", {}):
-        _set_props(con, new_pid, "scheduling", {BL_KEY_ACTIVITY: str(idmap["task_id"][int(key)])}, None, now)
     return new_pid, count, left
+
+
+# Primary user baseline (P6 Project > Assign Baselines): a per-user setting, USERSET row (namespace 'Users',
+# setting 'UserBaselines', user_id) whose BLOB is a P6 text tree UserSettings > Projects > '<proj_id>' with the
+# attribute 'Current Baseline|<baseline proj_id>' (measured 2026-12-01; a project without one keeps an empty node).
+# Secondary and tertiary user baselines were not measured: not written.
+UB_NS, UB_NAME, UB_KEY = "Users", "UserBaselines", "Current Baseline"
+UB_COLS = {"namespace", "setting_name", "user_id", "userset_blob"}
+
+
+def _p6_user_id(con) -> int:
+    """USERS id of the P6 user this server writes as (setting p6_user; case ignored), else the only user."""
+    rows = con.execute("SELECT user_id, user_name FROM USERS WHERE 1 = 1" + _alive(con, "USERS")).fetchall() \
+        if {"user_id", "user_name"} <= _cols(con, "USERS") else []
+    hit = [r for r in rows if str(r[1]).lower() == str(_state.P6_USER).lower()] or (rows if len(rows) == 1 else [])
+    if len(hit) != 1:
+        raise ValueError(_t("P6 user {user!r} not found in this database (users: {users}): set the P6 user name in "
+                            "Settings.", user=_state.P6_USER, users=[r[1] for r in rows]))
+    return hit[0][0]
+
+
+def _ub_row(con, uid: int):
+    """(blob, deleted) of the user's UserBaselines row, None when there is none."""
+    dele = "delete_session_id" if "delete_session_id" in _cols(con, "USERSET") else "NULL"
+    return con.execute(f"SELECT userset_blob, {dele} FROM USERSET WHERE namespace = ? AND setting_name = ? AND "
+                       "user_id = ?", (UB_NS, UB_NAME, uid)).fetchone()
+
+
+def _ub_node(tree: Optional[dict], pid: int, create: bool = False) -> Optional[dict]:
+    """The Projects > '<pid>' node of a UserBaselines tree (created when asked)."""
+    if tree is None:
+        return None
+    projects = next((k for k in tree["kids"] if k["name"] == "Projects"), None)
+    if projects is None and create:
+        projects = {"name": "Projects", "attrs": {}, "kids": [], "num": "0"}
+        tree["kids"].append(projects)
+    node = next((k for k in (projects or {}).get("kids", []) if k["name"] == str(pid)), None)
+    if node is None and create:
+        node = {"name": str(pid), "attrs": {}, "kids": [], "num": "0"}
+        projects["kids"].append(node)
+    return node
+
+
+def _user_baseline(con, uid: int, pid: int) -> Optional[int]:
+    """Primary user baseline (proj_id) of project pid for P6 user uid, None when not set."""
+    if not UB_COLS <= _cols(con, "USERSET"):
+        return None
+    r = _ub_row(con, uid)
+    try:
+        tree = _p6_tree(_blob_text(r[0])) if r and r[0] and r[1] is None else None
+    except ValueError:
+        return None
+    v = str((_ub_node(tree, pid) or {}).get("attrs", {}).get(UB_KEY) or "")
+    return int(v) if v.isdigit() else None
+
+
+def _set_user_baseline(con, uid: int, pid: int, bid: Optional[int], now: str) -> None:
+    """Write the primary user baseline of project pid for user uid (None clears it), keeping the rest of the tree."""
+    if not UB_COLS <= _cols(con, "USERSET"):
+        raise ValueError(_t("This database has no USERSET table: user baselines cannot be written."))
+    r = _ub_row(con, uid)
+    tree = _p6_tree(_blob_text(r[0]), strict=True) if r and r[0] and r[1] is None else \
+        {"name": "UserSettings", "attrs": {}, "kids": [], "num": "0"}
+    node = _ub_node(tree, pid, create=True)
+    node["attrs"].pop(UB_KEY, None)
+    if bid is not None:
+        node["attrs"][UB_KEY] = str(bid)
+    blob = _p6_dump(tree).encode("utf-8")
+    if r is None:
+        _insert(con, "USERSET", {"namespace": UB_NS, "setting_name": UB_NAME, "setting_value": "", "user_id": uid,
+                                 "userset_blob": blob, **_stamp_cols(con, "USERSET", now, create=True)})
+    else:
+        _update(con, "USERSET", {"namespace": UB_NS, "setting_name": UB_NAME, "user_id": uid},
+                {"userset_blob": blob, "delete_session_id": None, "delete_date": None,
+                 **_stamp_cols(con, "USERSET", now, create=False)})

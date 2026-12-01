@@ -62,7 +62,8 @@
     "baseline_type": "4.1.0",
     "name": "4.1.0",
     "project": "4.1.0",
-    "set_as_project_baseline": "4.1.0"
+    "set_as_project_baseline": "4.1.0",
+    "set_as_user_baseline": "4.1.0"
    },
    "since": "4.1.0"
   },
@@ -648,7 +649,8 @@
   "p6_set_baseline": {
    "args": {
     "baseline": "4.1.0",
-    "project": "4.1.0"
+    "project": "4.1.0",
+    "user_baseline": "4.1.0"
    },
    "since": "4.1.0"
   },

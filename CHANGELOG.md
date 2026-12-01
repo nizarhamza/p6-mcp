@@ -9,11 +9,14 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 - Baselines in the database (plan F1): `p6_create_baseline` saves a copy of a project as a new baseline, as P6's
   Project > Maintain Baselines > Add does: WBS, activities with their dates and float, relationships inside the
-  project, assignments, activity codes, UDF values, notebooks, steps, expenses, risks, project calendars and schedule
-  options, with new keys from NEXTKEY; links to other projects are not copied. Optional Project ID, name, baseline
-  type and `set_as_project_baseline`; refused beyond the database's maximum baselines per project.
-  `p6_set_baseline` sets the project baseline to one of the project's baselines, or back to the current project.
-  A baseline is deleted with `p6_delete_project`. 73 tools.
+  project, assignments, activity codes, UDF values, notebooks, steps, expenses, risks and project calendars, with new
+  keys from NEXTKEY and the GUIDs kept. Like P6, it leaves out links to other projects and the schedule options, and
+  names the baseline `<Project ID> - B1` (project name `<name> - B1`). Optional Project ID, name, baseline type,
+  `set_as_project_baseline` and `set_as_user_baseline`; refused beyond the database's maximum baselines per project.
+  `p6_set_baseline` assigns the project baseline and the primary user baseline (of the P6 user set in Settings) to
+  one of the project's baselines, or back to the current project. A baseline is deleted with `p6_delete_project`.
+  Checked against a baseline P6 25.12 made of the same project: every row and column equal apart from the new ids
+  and the time stamps. 73 tools.
 
 ## [4.0.0] - 2026-12-01
 

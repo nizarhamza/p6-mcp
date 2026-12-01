@@ -133,8 +133,9 @@ SUMMARY = {
     "p6_delete_relationships": "Deletes one or many relationships in one change",
     "p6_set_schedule_options": "Writes a project's schedule options, or copies them from an XER file",
     "p6_create_eps": "Creates an EPS node",
-    "p6_create_baseline": "Saves a copy of a project as a new baseline, optionally as its project baseline",
-    "p6_set_baseline": "Sets or clears the project baseline of a project",
+    "p6_create_baseline": "Saves a copy of a project as a new baseline, as P6 does, optionally assigned as its "
+                          "project or user baseline",
+    "p6_set_baseline": "Assigns the project baseline and the primary user baseline of a project",
     "p6_delete_activity": "Deletes an activity and everything attached to it, as P6 does",
     "p6_delete_project": "Deletes one or more projects, as P6 does",
     "p6_backup_database": "Takes a backup of the P6 database now",

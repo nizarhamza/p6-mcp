@@ -321,8 +321,8 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_delete_relationships` | Deletes one or many relationships in one change | Write |  |  |
 | `p6_set_schedule_options` | Writes a project's schedule options, or copies them from an XER file | Write |  |  |
 | `p6_create_eps` | Creates an EPS node | Write |  |  |
-| `p6_create_baseline` | Saves a copy of a project as a new baseline, optionally as its project baseline | Write |  |  |
-| `p6_set_baseline` | Sets or clears the project baseline of a project | Write |  |  |
+| `p6_create_baseline` | Saves a copy of a project as a new baseline, as P6 does, optionally assigned as its project or user baseline | Write |  |  |
+| `p6_set_baseline` | Assigns the project baseline and the primary user baseline of a project | Write |  |  |
 | `p6_delete_activity` | Deletes an activity and everything attached to it, as P6 does | Delete or replace |  |  |
 | `p6_delete_project` | Deletes one or more projects, as P6 does | Delete or replace |  |  |
 

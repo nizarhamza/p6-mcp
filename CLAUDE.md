@@ -767,19 +767,26 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
 - **Baselines** (`p6_create_baseline`, `p6_set_baseline`, 4.1.0, plan F1): `_bl_copy(con, pid, short, name,
   base_type_id, now)` copies the rows `p6_delete_project` would remove for the project (`_del_sets` + `_del_where`:
   DEL_OWN / DEL_UDF), except `BL_SKIP` (PROJSHAR, TSDELEGATE) and TASKPRED rows with an end in another project
-  (`not_copied`). Each table whose key has a NEXTKEY counter (`_bl_keys`: `<TABLE>_<column>`) gets a block of new ids
+  (`not_copied`); PROJPROP is in BL_SKIP too (P6 does not copy the schedule options). Each table whose key has a NEXTKEY counter (`_bl_keys`: `<TABLE>_<column>`) gets a block of new ids
   (`db._next_keys`, one counter update); a column is mapped when its key (`_bl_ref`: `BL_ALIAS` pred_task_id,
   pred_proj_id, base_clndr_id, then `parent_<key>` -> key, else the column itself) was copied, so ids of global rows
   (calendars, resources, roles, code types, UDF types, the EPS node) are kept; UDFVALUE.fk_id is mapped through its
   UDFTYPE.table_name; a declared single-column key with neither a counter nor a copied owner refuses (TASKNOTE,
-  TASKFDBK, TASKUSER and ISSUHIST are keyed by their TASK / PROJISSU id). New guid, create stamps, delete columns
-  cleared; the PROJECT row gets the new Project ID, orig_proj_id = the project, base_type_id, no project baseline,
-  no source and no checkout; the project WBS node takes the Project ID (and name=). The schedule options' key
-  activity (a task_id in the PROJPROP text) is remapped through `_set_props`. Default Project ID `<project>-B<n>`
-  (first free n from the baseline count + 1); `PREFER.max_base_cnt` caps the baselines per project. The copy marks
-  nothing stale. `_baselines_of(con, pid)` lists them (`project_baseline` = PROJECT.sum_base_proj_id).
-  `p6_set_baseline` writes `sum_base_proj_id` (a baseline of the project, or 'current' = NULL); unchanged returns
-  `unchanged` with no token. Real-data check 2026-12-01 on a copy of the private test database: a project of about
+  TASKFDBK, TASKUSER and ISSUHIST are keyed by their TASK / PROJISSU id). GUIDs kept, create stamps, delete columns
+  cleared, CALENDAR.clndr_data written as UTF-8 bytes (as P6); the PROJECT row gets the new Project ID,
+  orig_proj_id = the project, base_type_id, no project baseline, no source, no checkout, add_date = today 00:00:00
+  and last_baseline_update_date = now; the project WBS node keeps its short name and takes the name. Defaults as P6:
+  Project ID `<project> - B<n>` (first free n from 1) and name `<project name> - B<n>`; `PREFER.max_base_cnt` caps
+  the baselines per project. The copy marks nothing stale. `_baselines_of(con, pid)` lists them (`project_baseline`
+  = PROJECT.sum_base_proj_id). `p6_set_baseline` writes `sum_base_proj_id` (baseline=) and the primary user
+  baseline (user_baseline=; a baseline of the project, or 'current'); nothing to change returns `unchanged` with no
+  token. Primary user baseline: USERSET row (namespace 'Users', setting 'UserBaselines', user_id of USERS.user_name =
+  setting p6_user, else the only user; `_p6_user_id`), BLOB = P6 text tree UserSettings > Projects > '<proj_id>' with
+  'Current Baseline|<baseline proj_id>' (`_user_baseline`, `_set_user_baseline`: the rest of the tree kept, the row
+  created when missing). Secondary and tertiary user baselines are not written (not measured). Measured 2026-12-01:
+  P6 25.12 Maintain Baselines > Add plus Assign Baselines on a copy of the private test database; the tool on the
+  same data gave every row and column equal apart from new ids and stamps, the USERSET BLOB byte for byte. Real-data
+  check 2026-12-01 on a copy of the private test database: a project of about
   3,000 activities copied in 1.1 s; activities, links, assignments and codes equal to the project's, cpm_validate
   100 % on the copy, no new orphan, no duplicate guid. Tests: tests/test_baselines.py.
 - **EPS**: an EPS node is a `PROJECT` row with `project_flag='N'` plus one `PROJWBS` row with `proj_node_flag='Y'`; a project's node `parent_wbs_id` points to its EPS node. Baselines are `PROJECT` rows with `orig_proj_id` set; `p6_list_projects` hides both by default.

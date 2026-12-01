@@ -28,7 +28,7 @@ from p6mcp.core.props import (
 from p6mcp.core.editlog import _log_dir, _log_entries, _log_ts, _log_write, _schedule_state, _undone_fn
 from p6mcp.core.wbs_codes import _eps_nodes, _eps_tree, _eps_wbs_id
 from p6mcp.core.writes import (
-    _baselines_of, _bl_copy, _commit, _create_eps, _cross_links, DEL_CLEAR, _del_sets, _delete_rows, _delete_targets,
+    _baselines_of, _bl_copy, _commit, _create_eps, _p6_user_id, _set_user_baseline, _user_baseline, _cross_links, DEL_CLEAR, _del_sets, _delete_rows, _delete_targets,
     _empty_eps, _eps_ancestors, _orphans, _write_session,
 )
 from p6mcp.core.xer import _xer_read
@@ -493,18 +493,34 @@ def _bl_base_type(con, baseline_type: Optional[str]) -> tuple[Optional[int], Opt
     return hit[0][0], hit[0][1]
 
 
+def _bl_resolve(bls: list[dict], project: str, value: str) -> tuple[Optional[int], Optional[str]]:
+    """(proj_id, Project ID) of a baseline of the project named by value; (None, None) for the current project."""
+    if str(value).strip().lower() in BL_CURRENT:
+        return None, None
+    hit = next((b for b in bls if b["project"] == value), None)
+    if hit is None:
+        raise ValueError(_t("{baseline!r} is not a baseline of {project}: {baselines}", baseline=value,
+                            project=project, baselines=[b["project"] for b in bls] or _t("none")))
+    return hit["proj_id"], hit["project"]
+
+
+def _bl_name(bls: list[dict], proj_id: Optional[int]) -> Optional[str]:
+    return next((b["project"] for b in bls if b["proj_id"] == proj_id), None)
+
+
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
 def p6_create_baseline(project: ProjectId, baseline_id: Optional[str] = None, name: Optional[str] = None,
                        baseline_type: Optional[str] = None, set_as_project_baseline: bool = False,
-                       confirm: bool = False) -> dict:
-    """Save a copy of the project as a new baseline (P6 Project > Maintain Baselines > Add, copy of the current
-    project): WBS, activities with their dates and float, relationships inside the project, assignments, codes,
-    UDF values, notebooks, steps, expenses, project calendars and schedule options, stored like P6 baselines
-    (hidden from the EPS, listed by p6_list_projects include_baselines=True). Links to other projects are not
-    copied. baseline_id: its Project ID (default the project's with a -B number); name: its project name
-    (default the project's); baseline_type: a BASETYPE name; set_as_project_baseline makes it the project
-    baseline (p6_set_baseline changes it later). Refused beyond P6's maximum baselines per project. p6_delete_project
-    deletes a baseline."""
+                       set_as_user_baseline: bool = False, confirm: bool = False) -> dict:
+    """Save a copy of the project as a new baseline, as P6 Project > Maintain Baselines > Add (copy of the current
+    project) does: WBS, activities with their dates and float, relationships inside the project, assignments,
+    codes, UDF values, notebooks, steps, expenses and project calendars, GUIDs kept; not copied: links to other
+    projects and the schedule options (as P6). Stored like P6 baselines (hidden from the EPS, listed by
+    p6_list_projects include_baselines=True). baseline_id: its Project ID (default '<Project ID> - B<n>', the
+    first free n, as P6); name: its project name (default '<project name> - B<n>'); baseline_type: a BASETYPE
+    name; set_as_project_baseline / set_as_user_baseline make it the project baseline / the primary user baseline
+    of the P6 user (p6_set_baseline changes them later). Refused beyond the database's maximum baselines per
+    project. p6_delete_project deletes a baseline."""
     with _write_session(confirm) as (con, backup):
         row = _bl_target(con, project)
         pid = row["proj_id"]
@@ -514,46 +530,58 @@ def p6_create_baseline(project: ProjectId, baseline_id: Optional[str] = None, na
             raise ValueError(_t("{project} already has {n} baselines, the maximum this database allows "
                                 "(Admin Preferences): delete one first.", project=project, n=len(bls)))
         bt_id, bt_name = _bl_base_type(con, baseline_type)
-        short = (baseline_id or "").strip() or None
-        if short is None:  # the next free <Project ID>-B<n>
-            n = len(bls) + 1
-            while con.execute("SELECT 1 FROM PROJECT WHERE proj_short_name = ?", (f"{project}-B{n}",)).fetchone():
-                n += 1
-            short = f"{project}-B{n}"
+        uid = _p6_user_id(con) if set_as_user_baseline else None
+        n = 1  # P6 names a baseline '<Project ID> - B<n>', the first free n
+        while con.execute("SELECT 1 FROM PROJECT WHERE proj_short_name = ?", (f"{project} - B{n}",)).fetchone():
+            n += 1
+        short = (baseline_id or "").strip() or f"{project} - B{n}"
         if con.execute("SELECT 1 FROM PROJECT WHERE proj_short_name = ?" + _alive(con, "PROJECT"), (short,)).fetchone():
             raise ValueError(_t("Project ID {short!r} already exists: pass another baseline_id.", short=short))
         limit = _prefer(con, "proj_short_len") or 40
         if len(short) > limit:
             raise ValueError(_t("Project ID is limited to {limit} characters in this database: pass a shorter "
                                 "baseline_id.", limit=limit))
+        pname = con.execute("SELECT wbs_name FROM PROJWBS WHERE proj_id = ? AND proj_node_flag = 'Y'"
+                            + _alive(con, "PROJWBS"), (pid,)).fetchone()
+        title = (name or "").strip() or f"{pname[0] if pname and pname[0] else project} - B{n}"
         now = _now_str(con)
-        new_pid, counts, left = _bl_copy(con, pid, short, name, bt_id, now)
-        before = next((b["project"] for b in bls if b["project_baseline"]), None)
+        new_pid, counts, left = _bl_copy(con, pid, short, title, bt_id, now)
+        before = _bl_name(bls, row.get("sum_base_proj_id"))
         if set_as_project_baseline:
             _update(con, "PROJECT", {"proj_id": pid},
                     {"sum_base_proj_id": new_pid, **_stamp_cols(con, "PROJECT", now, create=False)})
+        ub_before = _bl_name(bls, _user_baseline(con, uid, pid)) if uid is not None else None
+        if uid is not None:
+            _set_user_baseline(con, uid, pid, new_pid, now)
         plan = [_t("Copy {project} as baseline {baseline} ({acts} activities, {links} relationships, {asg} "
                    "assignments)", project=project, baseline=short, acts=counts.get("TASK", 0),
-                   links=counts.get("TASKPRED", 0), asg=counts.get("TASKRSRC", 0))]
+                   links=counts.get("TASKPRED", 0), asg=counts.get("TASKRSRC", 0)),
+                _t("Baseline name: {name}", name=title)]
         if bt_name:
             plan.append(_t("Baseline type: {baseline_type}", baseline_type=bt_name))
         if set_as_project_baseline:
             plan.append(_t("Project baseline of {project}: {old} -> {new}", project=project,
                            old=before or _t("current project"), new=short))
-        plan.append(_t("Rows copied: {rows}", rows=", ".join(f"{t} {n}" for t, n in sorted(counts.items()))))
+        if uid is not None:
+            plan.append(_t("Primary user baseline of {project} for P6 user {user}: {old} -> {new}", project=project,
+                           user=_state.P6_USER, old=ub_before or _t("current project"), new=short))
+        plan.append(_t("Rows copied: {rows}", rows=", ".join(f"{t} {k}" for t, k in sorted(counts.items()))))
         if left.get("TASKPRED other projects"):
             plan.append(_t("Not copied: {n} relationships to or from other projects", n=left["TASKPRED other projects"]))
         if backup:
             plan.append(_t("Backup: {path}", path=backup))
         log = [{"operation": "create_baseline", "proj_id": pid, "table": "PROJECT",
                 "keys": {"proj_id": new_pid, "baseline": short, "of": project},
-                "before": {"project_baseline": before} if set_as_project_baseline else None,
-                "after": {"rows": counts, "base_type": bt_name,
-                          **({"project_baseline": short} if set_as_project_baseline else {})},
+                "before": {"project_baseline": before, "user_baseline": ub_before}
+                if set_as_project_baseline or uid is not None else None,
+                "after": {"rows": counts, "base_type": bt_name, "name": title,
+                          **({"project_baseline": short} if set_as_project_baseline else {}),
+                          **({"user_baseline": short} if uid is not None else {})},
                 "summary": plan[0]}]
         res = _commit(con, plan, confirm, log=log)
-        res.update(baseline={"project": short, "of": project, "base_type": bt_name,
-                             "project_baseline": bool(set_as_project_baseline)},
+        res.update(baseline={"project": short, "name": title, "of": project, "base_type": bt_name,
+                             "project_baseline": bool(set_as_project_baseline),
+                             "user_baseline": bool(set_as_user_baseline)},
                    counts=counts, not_copied=left, baselines={"count": len(bls) + 1, "max": cap})
         if res.get("applied"):
             res["next"] = _t("Open P6: the baseline is listed in Project > Maintain Baselines.")
@@ -561,39 +589,52 @@ def p6_create_baseline(project: ProjectId, baseline_id: Optional[str] = None, na
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
-def p6_set_baseline(project: ProjectId, baseline: str, confirm: bool = False) -> dict:
-    """Set the project baseline of a project (P6 Project > Assign Baselines): baseline is the Project ID of one
-    of its baselines (p6_list_projects include_baselines=True), or 'current' for P6's <Current Project> (no
-    separate baseline). Baseline variance and earned value read the project baseline; no F9 is needed."""
+def p6_set_baseline(project: ProjectId, baseline: Optional[str] = None, user_baseline: Optional[str] = None,
+                    confirm: bool = False) -> dict:
+    """Assign baselines of a project (P6 Project > Assign Baselines). baseline: the project baseline (read by
+    baseline variance and earned value, for every user); user_baseline: the primary user baseline of the P6 user
+    this server writes as (setting p6_user). Each is the Project ID of one of the project's baselines
+    (p6_list_projects include_baselines=True) or 'current' for P6's <Current Project>. No F9 is needed."""
+    if baseline is None and user_baseline is None:
+        raise ValueError(_t("give baseline, user_baseline or both"))
     with _write_session(confirm) as (con, backup):
         row = _bl_target(con, project)
         pid = row["proj_id"]
         bls = _baselines_of(con, pid)
-        before = next((b["project"] for b in bls if b["project_baseline"]), None)
-        if str(baseline).strip().lower() in BL_CURRENT:
-            new_id, new = None, None
-        else:
-            hit = next((b for b in bls if b["project"] == baseline), None)
-            if hit is None:
-                raise ValueError(_t("{baseline!r} is not a baseline of {project}: {baselines}", baseline=baseline,
-                                    project=project, baselines=[b["project"] for b in bls] or _t("none")))
-            new_id, new = hit["proj_id"], hit["project"]
-        if row.get("sum_base_proj_id") == new_id:
-            return {"applied": False, "unchanged": True,
-                    "project_baseline": new or _t("current project"),
-                    "next": _t("Nothing to change: {baseline} is already the project baseline of {project}.",
-                               baseline=new or _t("current project"), project=project)}
-        _update(con, "PROJECT", {"proj_id": pid},
-                {"sum_base_proj_id": new_id, **_stamp_cols(con, "PROJECT", _now_str(con), create=False)})
-        plan = [_t("Project baseline of {project}: {old} -> {new}", project=project,
-                   old=before or _t("current project"), new=new or _t("current project"))]
+        now = _now_str(con)
+        cur = lambda v: v or _t("current project")  # noqa: E731
+        plan, before, after, state = [], {}, {}, {}
+        if baseline is not None:
+            new_id, new = _bl_resolve(bls, project, baseline)
+            old = _bl_name(bls, row.get("sum_base_proj_id"))
+            state["project_baseline"] = cur(new)
+            if row.get("sum_base_proj_id") != new_id:
+                _update(con, "PROJECT", {"proj_id": pid},
+                        {"sum_base_proj_id": new_id, **_stamp_cols(con, "PROJECT", now, create=False)})
+                plan.append(_t("Project baseline of {project}: {old} -> {new}", project=project, old=cur(old),
+                               new=cur(new)))
+                before["project_baseline"], after["project_baseline"] = old, new
+        if user_baseline is not None:
+            uid = _p6_user_id(con)
+            new_id, new = _bl_resolve(bls, project, user_baseline)
+            old_id = _user_baseline(con, uid, pid)
+            old = _bl_name(bls, old_id)
+            state["user_baseline"] = cur(new)
+            if old_id != new_id:
+                _set_user_baseline(con, uid, pid, new_id, now)
+                plan.append(_t("Primary user baseline of {project} for P6 user {user}: {old} -> {new}",
+                               project=project, user=_state.P6_USER, old=cur(old), new=cur(new)))
+                before["user_baseline"], after["user_baseline"] = old, new
+        if not plan:
+            return {"applied": False, "unchanged": True, **state,
+                    "next": _t("Nothing to change: the baselines of {project} are already set that way.",
+                               project=project)}
         if backup:
             plan.append(_t("Backup: {path}", path=backup))
-        res = _commit(con, plan, confirm, log=[{
-            "operation": "set_baseline", "proj_id": pid, "table": "PROJECT",
-            "keys": {"proj_id": pid}, "before": {"sum_base_proj_id": row.get("sum_base_proj_id"), "baseline": before},
-            "after": {"sum_base_proj_id": new_id, "baseline": new}, "summary": plan[0]}])
-        res["project_baseline"] = new or _t("current project")
+        res = _commit(con, plan, confirm, log=[{"operation": "set_baseline", "proj_id": pid, "table": "PROJECT",
+                                                "keys": {"proj_id": pid}, "before": before, "after": after,
+                                                "summary": plan[0]}])
+        res.update(state)
         if res.get("applied"):
             res["next"] = _t("Open P6: Project > Assign Baselines shows it; no F9 is needed.")
         return res
