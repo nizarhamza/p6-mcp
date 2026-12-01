@@ -41,7 +41,8 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("P6 Professional on SQL Server or Oracle", ["p6_pmdb_refresh"]),
     ("Edits (off by default)", ["p6_update_activities", "p6_import_progress", "p6_add_activities",
                                 "p6_update_assignments", "p6_add_assignments", "p6_delete_assignments",
-                                "p6_create_resource", "p6_update_udfs", "p6_update_activity_codes",
+                                "p6_create_resource", "p6_update_calendar", "p6_update_udfs",
+                                "p6_update_activity_codes",
                                 "p6_move_activities", "p6_add_relationships", "p6_update_relationships",
                                 "p6_delete_relationships", "p6_set_schedule_options", "p6_create_eps",
                                 "p6_create_baseline", "p6_set_baseline", "p6_delete_activity", "p6_delete_project"]),
@@ -140,6 +141,8 @@ SUMMARY = {
     "p6_create_eps": "Creates an EPS node",
     "p6_create_baseline": "Saves a copy of a project as a new baseline, as P6 does, optionally assigned as its "
                           "project or user baseline",
+    "p6_update_calendar": "Edits one calendar: holidays and other exceptions, work week, hours per period, "
+                          "holidays copied from another calendar",
     "p6_set_baseline": "Assigns the project baseline and the primary user baseline of a project",
     "p6_delete_activity": "Deletes an activity and everything attached to it, as P6 does",
     "p6_delete_project": "Deletes one or more projects, as P6 does",

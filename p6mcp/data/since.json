@@ -777,6 +777,26 @@
    },
    "since": "1.1.0"
   },
+  "p6_update_calendar": {
+   "args": {
+    "add_holidays": "4.1.0",
+    "add_work_days": "4.1.0",
+    "allow_shared": "4.1.0",
+    "calendar": "4.1.0",
+    "copy_holidays_from": "4.1.0",
+    "from_year": "4.1.0",
+    "hours_from_work_week": "4.1.0",
+    "hours_per_day": "4.1.0",
+    "hours_per_month": "4.1.0",
+    "hours_per_week": "4.1.0",
+    "hours_per_year": "4.1.0",
+    "project": "4.1.0",
+    "remove_exceptions": "4.1.0",
+    "to_year": "4.1.0",
+    "work_week": "4.1.0"
+   },
+   "since": "4.1.0"
+  },
   "p6_update_integrity": {
    "args": {
     "detail": "3.8.0",

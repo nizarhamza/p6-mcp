@@ -112,6 +112,7 @@ Facts an assistant should get right:
 - `p6_add_assignments`: Assigns resources or roles to activities in one change, with P6's units, prices and primary resource (write)
 - `p6_delete_assignments`: Removes resource or role assignments in one change, as P6 does (write)
 - `p6_create_resource`: Creates a resource (labor, nonlabor or material) with its calendar and price (write)
+- `p6_update_calendar`: Edits one calendar: holidays and other exceptions, work week, hours per period, holidays copied from another calendar (write)
 - `p6_update_udfs`: Sets or clears one or many activity UDF values in one change (write)
 - `p6_update_activity_codes`: Assigns, replaces or clears activity code values of many activities in one change (write)
 - `p6_move_activities`: Moves activities to another WBS of their project in one change (write)

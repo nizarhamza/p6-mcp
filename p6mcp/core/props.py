@@ -80,6 +80,15 @@ def _p6_dump(node: Mapping) -> str:
     return f"({node.get('num') or '0'}||{node['name']}({attrs})({''.join(_p6_dump(k) for k in node['kids'])}))"
 
 
+def _p6_pretty(node: Mapping, depth: int = 0, nl: str = "\r\n") -> str:
+    """_p6_dump laid out as P6 25.12 saves a calendar: each child on its own line (CRLF), two spaces of indent per
+    level, the closing parentheses after the last child, no final line break."""
+    attrs = "|".join(f"{k}|{v}" for k, v in node["attrs"].items())
+    head = f"({node.get('num') or '0'}||{node['name']}({attrs})("
+    pad = nl + "  " * (depth + 1)
+    return head + "".join(pad + _p6_pretty(k, depth + 1, nl) for k in node["kids"]) + "))"
+
+
 def _p6_find(node: Optional[dict], name: str) -> Optional[dict]:
     """First node called name, depth first (the node itself included)."""
     if not node:

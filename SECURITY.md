@@ -10,6 +10,7 @@ you allow it, its write tools change that database **directly, without P6's own 
 | `p6_update_activities` | name, original and remaining durations, constraints, actual dates, physical % of activities |
 | `p6_add_assignments`, `p6_delete_assignments` | resource and role assignments of activities, with the unit totals, costs and primary resource P6 derives from them (deletes are hard deletes, as in P6) |
 | `p6_create_resource` | a new resource and its price (global data used by every project) |
+| `p6_update_calendar` | one calendar: holidays and other exceptions, work week, hours per period (a global or resource calendar only with `allow_shared`) |
 | `p6_update_assignments` | budgeted, actual and remaining units of resource assignments, with the costs, units/time and activity unit totals P6 derives from them |
 | `p6_add_relationships`, `p6_update_relationships`, `p6_delete_relationships` | relationships (type, lag); deletes are hard deletes, as in P6 |
 | `p6_delete_activity` | one activity and the rows that belong to it (hard delete) |

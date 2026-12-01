@@ -920,6 +920,35 @@ class AsgPick(TypedDict, total=False):
     role: str
 
 
+# ----------------------------------------------------------------- calendar edits (4.1.0, plan F6)
+
+class CalRange(TypedDict):
+    """Dates from_date to to_date, both included (366 days at most)."""
+    from_date: DateStr
+    to_date: DateStr
+
+
+CalDays = Annotated[list[Union[DateStr, CalRange]], Field(
+    min_length=1, description="Dates 'YYYY-MM-DD' or ranges {from_date, to_date}.")]
+
+
+class CalWorkDay(TypedDict, total=False):
+    """A work day exception: date (or from_date and to_date) and its shifts, default ['08:00-16:00'] (P6's Work
+    button)."""
+    date: DateStr
+    from_date: DateStr
+    to_date: DateStr
+    shifts: list[str]
+
+
+CalWorkDays = Annotated[list[CalWorkDay], Field(min_length=1, description="Work day exceptions to add.")]
+Weekday = Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+WorkWeek = Annotated[dict[Weekday, list[str]], Field(
+    description="Shifts per weekday, e.g. {'Fri': ['08:00-12:00'], 'Sat': []} ([] = no work); days left out "
+                "are kept.")]
+HoursPer = Annotated[float, Field(gt=0, description="Hours per period.")]
+
+
 # ----------------------------------------------------------------- activity code values and WBS moves
 
 class _CodeEditKeys(TypedDict):
