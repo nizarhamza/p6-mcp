@@ -14,6 +14,7 @@ from pydantic import Field
 
 from p6mcp.core import state as _state
 from p6mcp.core.constants import REL_TYPES_REV, SUMMARY_TYPES
+from p6mcp.core.writes import MAX_BATCH
 from p6mcp import deprecations as _dep
 from p6mcp.registry import (
     ActivityId, BaselineDates, DanglingKind, DetailArg, DurationBasis, Explain, HcCheck, Limit, NonNegDays, Offset,
@@ -101,7 +102,8 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
     baseline); baseline_dates 'current' (actual, else early finish) or 'planned'. duration_basis (high_duration):
     remaining or original. Also summary, score, weighted_score (grade A to F). check= returns one check's items as a
     page instead of the report. A full run saves a snapshot (save_snapshot=False skips it); compare_with 'latest',
-    'previous' or a snapshot id adds compare, as p6_health_check_compare. explain=True adds every definition."""
+    'previous' or a snapshot id adds compare ({error} when it cannot be made, e.g. no earlier snapshot): totals, checks (counts, pass, items entered and left), changed,
+    weighted_score, warnings, snapshots. explain=True adds every definition."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {values}", values=list(get_args(BaselineDates))))
     if duration_basis not in get_args(DurationBasis):
@@ -193,45 +195,22 @@ def p6_health_check(project: ProjectId, baseline: Optional[ProjectId] = None, ba
             res["snapshot"] = {"id": snap["id"]}
         except OSError as e:
             res["snapshot"] = {"error": _t("snapshot not saved: {e}", e=e)}
-    if compare_with is not None:
+    if compare_with is not None:  # the check stands on its own: a comparison that cannot be made is reported in it
         snap = res["snapshot"]
-        if "id" not in snap:
-            raise ValueError(_t("compare_with: {error}", error=snap["error"]))
-        res["compare"] = _hc_compare(project, "previous" if compare_with == "latest" else compare_with, snap["id"])
+        try:
+            if "id" not in snap:
+                raise ValueError(_t("compare_with: {error}", error=snap["error"]))
+            res["compare"] = _hc_compare(project, "previous" if compare_with == "latest" else compare_with,
+                                         snap["id"])
+        except ValueError as e:
+            res["compare"] = {"error": e.args[0] if e.args else str(e)}  # the Msg itself: rendered in the user's language
     if explain:
         res["reference"] = HC_REFERENCE
     return res
 
 
-@_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
-def p6_health_check_compare(project: ProjectId, before: str = "previous", after: str = "latest") -> dict:
-    """Compare two health check snapshots of a project (each full p6_health_check run saves one):
-    before / after = 'latest', 'previous' (the one before latest) or a snapshot id (any database), or
-    after='current' to run the health check now (before 'latest' or 'previous' is then the latest snapshot
-    saved before that run). totals: open activities, relationships, links with an
-    open successor, non-FS links {before, after, delta}. checks: per check count, pct and value
-    {before, after, delta}, pass {before, after}, and the items that entered and left it (activity IDs or
-    links 'pred -> succ type', first 50 of each, with entered_count / left_count). changed: checks whose
-    count moved. weighted_score: points {before, after, delta} and grade {before, after} (null for a
-    snapshot saved before weighted scores). engine_version {before, after}. warnings: parameters that
-    differ (baseline, thresholds...), and the engine version when it differs. snapshots: the project's
-    snapshots of this database (id, ts, last_schedule_date). Deprecated, removed in 4.0: p6_health_check(project,
-    compare_with=before) runs the check and gives this comparison."""
-    _dep.note(_t(_dep.HC_COMPARE))
-    con = _connect()
-    _project_id(con, project)
-    con.close()
-    if after == "current":  # before 'latest' or 'previous' = the latest snapshot saved before this run
-        snap = p6_health_check(project).get("snapshot") or {}
-        if "id" not in snap:
-            raise ValueError(_t("after='current': {error}",
-                                error=snap.get("error", _t("the health check snapshot was not saved"))))
-        after, before = snap["id"], "previous" if before == "latest" else before
-    return _hc_compare(project, before, after)
-
-
 def _hc_compare(project: str, before: str, after: str) -> dict:
-    """Two health check snapshots of a project compared (p6_health_check_compare, p6_health_check compare_with)."""
+    """Two health check snapshots of a project compared (p6_health_check compare_with)."""
     snaps = _hc_snapshots(project)
     a, b = _hc_pick(project, before, snaps, "before"), _hc_pick(project, after, snaps, "after")
     meta = lambda s: {k: s.get(k) for k in ("id", "ts", "db", "last_schedule_date", "data_date", "stale")}  # noqa: E731
@@ -287,7 +266,8 @@ def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset 
     dates, total_float_d, links (the existing ones on that side: code, type, lag_d), suggestion
     {items (format of p6_add_relationships), alternative, reason} or None: the missing SS or FF of a
     ladder pair (SS + FF with the same lag), else an FS from (to) the closest activity of the same WBS
-    finishing before its start (starting after its finish). Proposals only: nothing is written. fields= keeps
+    finishing before its start (starting after its finish). fix_items: the items of every suggestion (all pages,
+    each link once): the items= of one p6_add_relationships call. Proposals only: nothing is written. fields= keeps
     kind, task_code and the keys named."""
     if kind not in get_args(DanglingKind):
         raise ValueError(_t("kind must be start, finish or both"))
@@ -314,8 +294,16 @@ def p6_dangling(project: ProjectId, kind: DanglingKind = "both", offset: Offset 
     rows.sort(key=lambda r: (r["kind"] != "start", r["task_code"]))
     res = _slice(rows, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief, ("kind", "task_code"))
+    fix, seen = [], set()
+    for r in rows:  # every page: the items of every suggestion, each link once (a ladder pair is found from both ends)
+        for it in (r["suggestion"] or {}).get("items") or []:
+            k = (it.get("predecessor_code"), it.get("successor_code"), it.get("rel_type"), it.get("other_project"))
+            if k not in seen:
+                seen.add(k)
+                fix.append(it)
     res.update(counts={k: sum(r["kind"] == k for r in rows) for k in ("start", "finish") if kind in (k, "both")},
-               with_suggestion=sum(r["suggestion"] is not None for r in rows), schedule_state=_schedule_state(con, pid),
+               with_suggestion=sum(r["suggestion"] is not None for r in rows), fix_items=fix[:MAX_BATCH],
+               schedule_state=_schedule_state(con, pid),
                note=_t("Suggestions are proposals: check them, then pass the items to p6_add_relationships (dry run "
                        "first)."))
     return res
@@ -529,7 +517,9 @@ def p6_redundant_links(project: ProjectId, categories: Optional[list[RedundantCa
     ids=), predecessor, successor, type, lag_d, categories, detail, drives (early gap 0: removing it moves dates; P6
     also places completed activities), sole_predecessor / sole_successor (removing it alone leaves an open end).
     side_effects: open activities left without predecessor or successor if every listed link (all pages) were
-    removed. counts per category. Read only."""
+    removed. counts per category. fix_ids: the task_pred_id values that can go together (all pages, in the order
+    listed): links that do not drive, kept only while every open activity keeps a predecessor and a successor;
+    the ids= of one p6_delete_relationships call. Read only."""
     flds, brief = _row_fields(fields, REDUNDANT_ROW), _brief_on(detail)
     cats = REDUNDANT_CATEGORIES if categories is None else list(dict.fromkeys(
         [categories] if isinstance(categories, str) else categories))
@@ -599,11 +589,30 @@ def p6_redundant_links(project: ProjectId, categories: Optional[list[RedundantCa
                 side[key].append({"project": d["project"], "task_code": d["task_code"], "task_name": d["task_name"],
                                   "task_type": d["task_type"]})
     side["count"] = len(side["no_predecessor"]) + len(side["no_successor"])
+    # fix_ids: in the order listed, the links that do not drive and whose removal, with the ones kept before, leaves
+    # every open activity with a predecessor and a successor (LOE and WBS summary links do not count)
+    fix: list[int] = []
+    taken: set[int] = set()
+    for r in rows:
+        lk = byid[r["task_pred_id"]]
+        if r["drives"]:
+            continue
+        ok = True
+        for t, mine, other in ((lk["succ"], net.by_succ, "pred"), (lk["pred"], net.by_pred, "succ")):
+            d = net.t[t]
+            if d["status_code"] == "TK_Complete" or net.summary(d):
+                continue
+            if not [x for x in mine.get(t, []) if x["id"] not in taken and x["id"] != lk["id"]
+                    and not net.summary(net.t[x[other]])]:
+                ok = False
+        if ok:
+            taken.add(lk["id"])
+            fix.append(lk["id"])
     side["note"] = _t("if every listed link (all pages) were removed; LOE and WBS summary links do not count")
     res = _slice(rows, offset, limit)
     res["rows"] = _shape(res["rows"], flds, brief, ("task_pred_id",))
     res.update(counts={c: sum(c in r["categories"] for r in rows) for c in cats}, categories=cats,
-               side_effects=side, schedule_state=_schedule_state(con, pid),
+               side_effects=side, fix_ids=fix[:MAX_BATCH], schedule_state=_schedule_state(con, pid),
                note=_t("Candidates only: check drives and side_effects, then pass the task_pred_id values to "
                        "p6_delete_relationships(ids=...)."))
     return res

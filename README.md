@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-72 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 20 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 39 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+71 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 20 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -252,7 +252,6 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | Tool | What it does | Access | Basic | Review |
 |---|---|---|---|---|
 | `p6_health_check` | DCMA 14-point check (the project's own P6 thresholds when set), critical path test, CPLI, BEI and a weighted score | Read | yes | yes |
-| `p6_health_check_compare` | Health check now against an earlier run: what got better or worse | Read |  | yes |
 | `p6_dangling` | Open starts and open finishes, each with a suggested link to close it | Read |  | yes |
 | `p6_redundant_links` | Links that are candidates for removal (transitive, duplicate, to completed work) | Read |  | yes |
 | `p6_progress_check` | Out-of-sequence progress and status inconsistencies | Read |  | yes |
@@ -346,22 +345,23 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_shop_install` | Installs or updates a skill from the shop, after your confirmation | App settings |  |  |
 <!-- tools:end -->
 
-## Coming in 4.0
+## Changes in 4.0
 
-4.0 makes the tools consistent and smaller, with a few breaking changes. 3.8.0 already accepts the 4.0 forms, and
-a call that uses an old form still works but gets a `deprecations` list in its result (in English or French, as the
-other tool messages) naming the replacement. A call without an old form gets exactly what it got before. Move your
-own prompts and skills to the new forms now; the core skills of the shop move with the 4.0 release.
+4.0 makes the tools consistent and smaller, with breaking changes (announced in 3.8.0). A call that uses a removed or
+renamed form is refused, for one release, with the replacement in the message (in English or French, as the other
+tool messages). Update your own prompts and skills to the new forms: the Skills page flags a skill that names a
+removed tool, and the core skills of the shop already use the 4.0 forms (the shop has a catalog of its own for 4.0).
+Settings shows a short notice of these changes on the first start of 4.0.
 
-| # | What changes in 4.0 | Migration |
+| # | What changed in 4.0 | Migration |
 |---|---|---|
 | B1 | The hidden `confirm=True` alias of the write tools is removed | Apply a write with `dry_run=false` and the `confirmation_token` of its dry run |
 | B2 | Only the batch write tools stay: `p6_add_relationships`, `p6_update_relationships`, `p6_delete_relationships`, `p6_update_activities`, `p6_update_assignments`, `p6_update_udfs` (the six singular tools are removed) | A single edit is `items=[...]` with one item (`pairs=[...]` for a delete). For one release the removed names answer with a refusal naming the batch tool |
-| B3 | One argument vocabulary: `rel_type` for every link type (delete pairs and new activity links used `type`), `original_days` and `remaining_days` (were `original_duration_days`, `remaining_duration_days`), `other_project` for the other end of a link (was `predecessor_project`, or `project` in new activity links), `activity` for the activity of `p6_driving_path` (was `target`) | Use the new names; both work in 3.8.0 (both given with different values is refused). In 4.0 the old names are refused with the new name in the message |
+| B3 | One argument vocabulary: `rel_type` for every link type (delete pairs and new activity links used `type`), `original_days` and `remaining_days` (were `original_duration_days`, `remaining_duration_days`), `other_project` for the other end of a link (was `predecessor_project`, or `project` in new activity links), `activity` for the activity of `p6_driving_path` (was `target`) | Use the new names (3.8.0 already took them); an old name is refused with the new name in the message |
 | B4 | Units: days by default (`lag_d`, `threshold_d`), hours only with `explain=True` | Read the day fields; pass `explain=True` for the hours |
 | B5 | Activity rows brief by default (no null values); `detail="full"` gives every key. `detail` and `fields` on every activity-row tool (in 3.8.0 already on `p6_driving_path`, `p6_float_origin`, `p6_get_relationships`, `p6_dangling`, `p6_compare_projects`, `p6_update_integrity`, `p6_redundant_links`; `fields` on `p6_milestones`) | Pass `detail="full"` to get 3.x rows; an absent key means null |
-| B6 | Aligned defaults and paging: `include_completed` false everywhere, `baseline_dates` on `p6_compare_projects` (was `dates`), `offset` and `limit` instead of `sample_size` (`p6_progress_check`, `p6_update_integrity`, `p6_float_analysis`), one timestamp form (ISO with T) | Use `baseline_dates`, `offset` and `limit` now (3.8.0 accepts them with the same defaults); check the defaults table of the 4.0 release notes |
-| B7 | `p6_health_check_compare` merges into `p6_health_check(compare_with=...)` | `p6_health_check(project, compare_with="previous")` runs the check and adds `compare` (works in 3.8.0) |
+| B6 | Aligned defaults and paging: `include_completed` false everywhere, `baseline_dates` on `p6_compare_projects` (was `dates`), `offset` and `limit` instead of `sample_size` (`p6_progress_check`, `p6_update_integrity`, `p6_float_analysis`), one timestamp form (ISO with T) | Use `baseline_dates`, `offset` and `limit`; pass `include_completed=True` to `p6_group_summary` for the completed activities; `p6_compare_projects` compares current dates by default |
+| B7 | `p6_health_check_compare` merges into `p6_health_check(compare_with=...)` | `p6_health_check(project, compare_with="previous")` runs the check and adds `compare` (`{error}` when there is no earlier run) |
 | B8 | Compatibility code dropped: the `update_check` setting (folded into automatic updates), `skills_disabled`, configuration migrations from before 1.9, the conversion of 1.4 to 1.7 command files, the mcp 1.x shims (mcp 2.x required), the `P6_DB_PATH` "v2" layout of logs and backups beside the database (old logs still read for one release) | Settings shows a one-time notice on the first 4.0 start and offers a reset of an old configuration; a client configuration that sets `P6_DB_PATH` keeps working with the standard `%LOCALAPPDATA%` folders |
 
 ## Compared with XER-only MCP servers
@@ -698,7 +698,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-72 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+71 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**
@@ -768,8 +768,8 @@ Yes, under the Apache License 2.0.
   database, Save.
 - **A tool is "not available in the Basic (or Review) profile"**: switch to Full under Tools and safety, Save,
   restart the client.
-- **A result has `deprecations`**: the call used a form that 4.0 removes; the message names the replacement (see
-  [Coming in 4.0](#coming-in-40)).
+- **A call is refused with "was removed in 4.0" or "was renamed ... in 4.0"**: it uses a form 4.0 removed; the
+  message names the replacement (see [Changes in 4.0](#changes-in-40)).
 - **The client does not show the tools**: restart it completely (also from the notification area), then check
   **MCP clients**: the entry may need Repair. Ask the assistant to run `p6_diagnose`.
 - **"P6 (PM.exe) is running"**: close P6 before a write.

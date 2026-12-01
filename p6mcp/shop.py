@@ -1,7 +1,9 @@
 """Skill shop: P6 skills shared through GitHub, with updates.py the only network calls MCP for Primavera P6 makes.
 
-- The catalog is the public repository nizarhamza/p6-mcp-shop: index.json and one folder per skill
-  (skills/<name>/p6mcp.json = the whole skill, plus SKILL.md and its reference files to browse). Reads are
+- The catalog is the public repository nizarhamza/p6-mcp-shop. 4.0 reads its own catalog there (plan D12): v4/index.json
+  and one folder per skill (v4/skills/<name>/p6mcp.json = the whole skill, plus SKILL.md and its reference files to
+  browse); the root index.json and skills/ stay the 3.x catalog. An entry may carry max_app_version: an app newer
+  than that never lists it (fetch_index), never installs it (check_shared). Reads are
   anonymous, from raw.githubusercontent.com (no API rate limit), only when the Shop page or a shop tool asks.
 - Sharing opens the GitHub issue form in the browser and puts the skill on the clipboard (share_url): no
   token in the app, GitHub asks the user to sign in, the user pastes the skill. The maintainer approves it
@@ -31,7 +33,8 @@ from p6mcp.messages import _join, _t
 REPO = "nizarhamza/p6-mcp-shop"
 REPO_URL = f"https://github.com/{REPO}"
 RAW_PREFIX = f"https://raw.githubusercontent.com/{REPO}/main/"  # every read is under this prefix
-INDEX = "index.json"
+INDEX = "v4/index.json"  # the 4.0 catalog (3.x apps read the root index.json)
+SKILLS = "v4/skills"  # its skill folders
 ISSUE_TEMPLATE = "share-skill.yml"
 LICENSE = "Apache-2.0"
 TIMEOUT = 8
@@ -55,6 +58,12 @@ def needs_newer_app(item: dict) -> bool:
     return _version(item.get("min_app_version") or "0.0.0") > _version(__version__)
 
 
+def made_for_older_app(item: dict) -> bool:
+    """An entry whose max_app_version is lower than this app: it uses tools or arguments this app removed."""
+    top = item.get("max_app_version")
+    return bool(top) and _version(top) < _version(__version__)
+
+
 # ----------------------------------------------------------------- shared form of a skill
 
 def _writes(tools: list[str]) -> bool:
@@ -66,6 +75,8 @@ def meta(item: dict, **extra) -> dict:
     tools = skills.item_tools(item)
     out = {"schema": SCHEMA, "kind": KIND, **skills.shared_item(item), "tools": tools, "writes": _writes(tools),
            "min_app_version": item.get("min_app_version") or __version__}
+    if item.get("max_app_version"):
+        out["max_app_version"] = item["max_app_version"]
     out.update(extra)
     return out
 
@@ -81,6 +92,9 @@ def check_shared(item) -> list[str]:
     if needs_newer_app(item):
         errs.append(_t("this skill needs MCP for Primavera P6 {needed} or later (this is {version})",
                        needed=item["min_app_version"], version=__version__))
+    if made_for_older_app(item):
+        errs.append(_t("this skill is made for MCP for Primavera P6 up to {top} (this is {version})",
+                       top=item["max_app_version"], version=__version__))
     return errs + skills.check_skill(skills.shared_item(item), strict=True)
 
 
@@ -133,7 +147,8 @@ def fetch_index(opener=urllib.request.urlopen) -> dict:
         if not isinstance(rows, list):
             raise ValueError(_t("index.json has no skills list"))
         out["skills"] = sorted((e for e in rows if isinstance(e, dict) and isinstance(e.get("name"), str)
-                                and skills.NAME_RE.match(e["name"])), key=lambda e: e["name"])
+                                and skills.NAME_RE.match(e["name"]) and not made_for_older_app(e)),
+                               key=lambda e: e["name"])
     except Exception as e:  # offline, 404, malformed file...
         out["error"] = f"{type(e).__name__}: {e}"
     return out
@@ -148,7 +163,7 @@ def fetch_skill(entry: dict, opener=urllib.request.urlopen) -> dict:
     if entry.get("builtin"):
         raise ValueError(_t("{name} is a built-in skill of MCP for Primavera P6: it is never installed from the shop",
                             name=name))
-    path = f"skills/{name}/{META}"
+    path = f"{SKILLS}/{name}/{META}"
     data = _get(path, opener)
     if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
         fresh = next((e for e in fetch_index(opener)["skills"] if e["name"] == name), None)

@@ -46,11 +46,11 @@ def test_core_skills_are_packaged_and_built_from_a_catalog(tmp_path):
     cat, entries = tmp_path / "catalog", []
     for name in core_skills.names():  # a catalog checkout holding the bundled skills, one flagged core
         raw = open(os.path.join(core_skills.BUNDLE_DIR, name + ".json"), "rb").read()
-        (cat / "skills" / name).mkdir(parents=True)
-        (cat / "skills" / name / shop.META).write_bytes(raw)
+        (cat.joinpath(*shop.SKILLS.split("/"), name)).mkdir(parents=True)
+        (cat.joinpath(*shop.SKILLS.split("/"), name, shop.META)).write_bytes(raw)
         entries.append({"name": name, "sha256": hashlib.sha256(raw).hexdigest(),
                         "core": name == core_skills.names()[0]})
-    (cat / shop.INDEX).write_text(json.dumps({"schema": 1, "skills": entries}), encoding="utf-8")
+    (cat.joinpath(*shop.INDEX.split("/"))).write_text(json.dumps({"schema": 1, "skills": entries}), encoding="utf-8")
     spec = importlib.util.spec_from_file_location("bundle_core_skills", os.path.join(ROOT, "tools",
                                                                                       "bundle_core_skills.py"))
     tool = importlib.util.module_from_spec(spec)
@@ -63,8 +63,9 @@ def test_core_skills_are_packaged_and_built_from_a_catalog(tmp_path):
     head = tool.build(str(cat), core_skills.names(), dest=str(out))
     assert head["skills"] == core_skills.bundle()["skills"] and head["catalog"] == shop.REPO
     for name in core_skills.names():
-        assert (out / f"{name}.json").read_bytes() == (cat / "skills" / name / shop.META).read_bytes()
-    first = cat / "skills" / core_skills.names()[0] / shop.META
+        published = cat.joinpath(*shop.SKILLS.split("/"), name, shop.META)
+        assert (out / f"{name}.json").read_bytes() == published.read_bytes()
+    first = cat.joinpath(*shop.SKILLS.split("/")) / core_skills.names()[0] / shop.META
     first.write_bytes(first.read_bytes().replace(b"\n", b"\r\n"))  # a CRLF checkout: not the bytes GitHub serves
     with pytest.raises(SystemExit, match="does not match the index sha256"):
         tool.build(str(cat), core_skills.names(), dest=str(out))
