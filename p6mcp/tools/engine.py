@@ -41,6 +41,11 @@ from p6mcp.core.db import _alive, _cols
 from p6mcp.core.engine import _h2m, LINK_FROM, LINK_TO, _shift_w, _wm
 from p6mcp.core.explain import OOS_TEXT
 from p6mcp.core.props import _sched_options
+from p6mcp.core.writes import (
+    _act_update, _batch, _batch_commit, MAX_BATCH, _rel_delete, _rel_update, _write_session,
+)
+from p6mcp.messages import _join
+from p6mcp.registry import OosFixAll, OosFixes
 
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
@@ -620,7 +625,7 @@ def _oos_proposals(cpm, project: str, x: dict, p: dict, s: dict, lc, lag_d: floa
     pc, sc, ty = p["task_code"], s["task_code"], REL_TYPES_REV[x["pred_type"]]
     inside = x["proj_id"] == cpm.pid
     pproj = None if inside else x["proj_short_name"]
-    ends = {"predecessor_code": pc, "successor_code": sc, **({"predecessor_project": pproj} if pproj else {})}
+    ends = {"predecessor_code": pc, "successor_code": sc, **({"other_project": pproj} if pproj else {})}
 
     def wi(op: str, **kw):
         return [{"op": op, "predecessor_code": pc, "successor_code": sc, "current_type": ty, **kw}] if inside else None
@@ -802,3 +807,161 @@ def p6_out_of_sequence(project: ProjectId, offset: Offset = 0, limit: Limit = 25
                        and chk["match_rate"] >= CPM_TRUST, "open_mismatched": chk["counts"]["open_mismatched"]},
                engine_version=ENGINE_VERSION, schedule_state=state, caveat=WHATIF_CAVEAT, note=_t(OOS_NOTE))
     return out
+
+
+# ----------------------------------------------------------------- out-of-sequence fixes applied (4.1.0, plan F9)
+
+OOS_FIXES = ("record_predecessor_progress", "change_type", "relax_lag", "delete_link")
+OOS_FIX_ALL = ("change_type", "relax_lag", "delete_link")  # fix= for every link: never the dates fix (they are guesses)
+
+
+def _oos_ends(base, x: dict) -> tuple[dict, dict, object]:
+    """(predecessor, successor, lag calendar) of out-of-sequence link x in network base; a predecessor in another
+    project is built from the link's columns (its stored dates, as the engine uses them)."""
+    s = base.t[x["task_id"]]
+    p = base.t.get(x["pred_task_id"])
+    if p is None:
+        p = {"task_code": x["task_code"], "act_start_date": _db_dt(x["act_start_date"]),
+             "act_end_date": _db_dt(x["act_end_date"]), "cal": base.cals.get(x["clndr_id"]),
+             "hpd": x["hpd"], "status_code": x["status_code"]}
+    p = {**p, "orig_h": x["orig_h"]}
+    return p, s, base._lc(p["cal"], s["cal"])
+
+
+def _oos_measure(net, run) -> dict:
+    """Project finish, critical and negative float counts of open activities of one engine run."""
+    opn = [n for n, d in net.t.items() if d["status_code"] != "TK_Complete" and d["task_type"] not in SUMMARY_TYPES]
+    return {"finish": net.finish(run)[1], "critical": sum(bool(run[n].get("critical")) for n in opn),
+            "negative_float": sum(run[n]["tf_h"] is not None and run[n]["tf_h"] < -CPM_TF_TOL_H for n in opn)}
+
+
+def _oos_fix_list(oos: list[dict], fixes, fix) -> list[dict]:
+    """The chosen fixes [{x, fix, dates, by_all}] from fixes= (one per link) or fix= (every link)."""
+    if (fixes is None) == (fix is None):
+        raise ValueError(_t("Give fixes (a list of {{task_pred_id, fix}}) or fix (one fix for every link), not both "
+                            "and not neither."))
+    by_id = {x["task_pred_id"]: x for x in oos}
+    if fix is not None:
+        if fix not in OOS_FIX_ALL:
+            raise ValueError(_t("fix= applies {allowed} to every link (record_predecessor_progress needs the real "
+                                "dates of each activity: use fixes)", allowed=list(OOS_FIX_ALL)))
+        return [{"x": x, "fix": fix, "dates": {}, "by_all": True} for x in oos]
+    if not isinstance(fixes, (list, tuple)) or not fixes:
+        raise ValueError(_t("fixes: a list of {{task_pred_id, fix}}"))
+    if len(fixes) > MAX_BATCH:
+        raise ValueError(_t("At most {n} items per call", n=MAX_BATCH))
+    out, seen = [], set()
+    for f in fixes:
+        if not isinstance(f, Mapping) or set(f) - {"task_pred_id", "fix", "actual_start", "actual_finish"}:
+            raise ValueError(_t("a fix is {{task_pred_id, fix, actual_start, actual_finish}}"))
+        tid, name = f.get("task_pred_id"), f.get("fix")
+        if name not in OOS_FIXES:
+            raise ValueError(_t("fix must be one of {allowed}", allowed=list(OOS_FIXES)))
+        if tid in seen:
+            raise ValueError(_t("link {id} is given twice: one fix per link", id=tid))
+        seen.add(tid)
+        if tid not in by_id:
+            raise ValueError(_t("link {id} is not an out-of-sequence link of the project now (p6_out_of_sequence "
+                                "lists them)", id=tid))
+        dates = {k: f[k] for k in ("actual_start", "actual_finish") if f.get(k) is not None}
+        if dates and name != "record_predecessor_progress":
+            raise ValueError(_t("actual_start / actual_finish go with fix record_predecessor_progress only"))
+        out.append({"x": by_id[tid], "fix": name, "dates": dates, "by_all": False})
+    return out
+
+
+def _oos_fix_one(con, project: str, base, others: dict, c: dict) -> dict:
+    """Apply one chosen fix through the edit functions of the batch tools; the proposal of p6_out_of_sequence gives
+    the arguments. ValueError when it does not apply (the call is then refused, all or nothing)."""
+    x = c["x"]
+    p, s, lc = _oos_ends(base, x)
+    lag_d = _days(x["lag"], base.lag_hpd(p, s))
+    props = {q["fix"]: q for q in _oos_proposals(base, project, x, p, s, lc, lag_d,
+                                                 others.get(x["task_id"], 0) - 1)}
+    q = props.get(c["fix"])
+    label = f"{p['task_code']} -> {s['task_code']}"
+    if q is None:
+        raise ValueError(_t("{link}: fix {fix} does not apply (possible: {possible})", link=label, fix=c["fix"],
+                            possible=", ".join(props) or "-"))
+    args = q["arguments"]
+    if c["fix"] == "record_predecessor_progress":
+        need = sorted(k for k in args["items"][0] if k != "task_code")
+        if sorted(c["dates"]) != need:
+            raise ValueError(_t("{link}: give the real {need} of {pred} (the proposal's dates are only the latest "
+                                "the link allows)", link=label, need=" and ".join(need), pred=p["task_code"]))
+        r = _act_update(con, args["project"], {"task_code": p["task_code"], **c["dates"]})
+    elif c["fix"] == "delete_link":
+        ends = {"predecessor_code": p["task_code"], "successor_code": s["task_code"],
+                "current_type": REL_TYPES_REV[x["pred_type"]],
+                **({"other_project": x["proj_short_name"]} if x["proj_id"] != base.pid else {})}
+        r = _rel_delete(con, project, ends)
+    else:
+        r = _rel_update(con, project, args["items"][0])
+    r["plan"] = _join(" ", [_t("Link {id} ({kind}):", id=x["task_pred_id"], kind=x["kind"]), r["plan"]])
+    return {**r, "task_pred_id": x["task_pred_id"], "fix": c["fix"]}
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_fix_out_of_sequence(project: ProjectId, fixes: Optional[OosFixes] = None, fix: Optional[OosFixAll] = None,
+                           confirm: bool = False) -> dict:
+    """Apply fixes of out-of-sequence links (p6_out_of_sequence lists the links and their proposals) in one
+    transaction, all or nothing. fixes: [{task_pred_id, fix, actual_start, actual_finish}], one per link; fix:
+    change_type, relax_lag or delete_link: one fix for every out-of-sequence link that it fits (the others are
+    reported in skipped). Fixes: change_type (FS or FF to SS with the lag of the actual starts; SS to FF),
+    relax_lag (lag 0), delete_link, record_predecessor_progress (the predecessor's actual dates: only with the real
+    dates given in the fix, never with fix=). The proposals are recomputed at the call, so a link that is no longer
+    out of sequence is refused. effect: this server's CPM engine on the edited network, in the same transaction:
+    project finish, out-of-sequence links, critical and negative float counts before and after. The projects are
+    stale: press F9 in P6, then run p6_out_of_sequence again."""
+    with _write_session(confirm) as (con, backup):
+        pid = _project_id(con, project)
+        oos = _oos_links(con, pid)
+        if not oos:
+            return {"applied": False, "unchanged": True,
+                    "next": _t("No out-of-sequence link in {project}: nothing to fix.", project=project)}
+        chosen = _oos_fix_list(oos, fixes, fix)
+        base, tk = _cpm_load(con, pid)
+        before = _oos_measure(base, _cpm_run(base, tk))
+        others: dict = {}
+        for lk in base.links + base.ext_pred:
+            others[lk["succ"]] = others.get(lk["succ"], 0) + 1
+        skipped = []
+        if fix is not None:  # fix= keeps the links it fits; the others are reported
+            fits = []
+            for c in chosen:
+                p, s, lc = _oos_ends(base, c["x"])
+                lag_d = _days(c["x"]["lag"], base.lag_hpd(p, s))
+                names = [q["fix"] for q in _oos_proposals(base, project, c["x"], p, s, lc, lag_d,
+                                                          others.get(c["x"]["task_id"], 0) - 1)]
+                (fits if fix in names else skipped).append(c)
+            skipped = [{"task_pred_id": c["x"]["task_pred_id"], "kind": c["x"]["kind"],
+                        "reason": _t("{fix} does not fit this link", fix=fix)} for c in skipped]
+            if not fits:
+                return {"applied": False, "unchanged": True, "skipped": skipped,
+                        "next": _t("Fix {fix} fits none of the {n} out-of-sequence links of {project}.", fix=fix,
+                                   n=len(oos), project=project)}
+            chosen = fits
+        b = _batch(con, chosen, lambda i, c: _oos_fix_one(con, project, base, others, c))
+        tail, effect = [], None
+        if not b["failed"]:
+            net, _ = _cpm_load(con, pid)  # the edited network, in this transaction (a write connection: no cache)
+            after = _oos_measure(net, net.run())
+            left = len(_oos_links(con, pid))
+            effect = {"engine": "this server's CPM engine on the network before and after the fixes",
+                      "project_finish": {"before": _fmt_dt(before["finish"]), "after": _fmt_dt(after["finish"]),
+                                         "delta_cd": round((after["finish"] - before["finish"]).total_seconds()
+                                                           / 86400, 2) + 0.0},
+                      "out_of_sequence_links": {"before": len(oos), "after": left},
+                      "critical": {"before": before["critical"], "after": after["critical"]},
+                      "negative_float": {"before": before["negative_float"], "after": after["negative_float"]}}
+            tail = [_t("Effect (engine, in memory): project finish {a} -> {b} ({d:+g} d), out-of-sequence links "
+                       "{n0} -> {n1}, critical {c0} -> {c1}, negative float {f0} -> {f1}",
+                       a=effect["project_finish"]["before"], b=effect["project_finish"]["after"],
+                       d=effect["project_finish"]["delta_cd"], n0=len(oos), n1=left, c0=before["critical"],
+                       c1=after["critical"], f0=before["negative_float"], f1=after["negative_float"])]
+        res = _batch_commit(con, b, confirm, _t("Fix {n} out-of-sequence link(s) of {project}", n=len(chosen),
+                                                project=project), backup, tail=tail)
+        res.update(effect=effect, skipped=skipped)
+        if res.get("applied"):
+            res["next"] = _t("Open P6 and press F9, then run p6_out_of_sequence again to see what is left.")
+        return res

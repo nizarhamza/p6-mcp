@@ -817,6 +817,15 @@ font: render screenshots with the native platform (`widget.grab()`, `QT_SCALE_FA
   actuals and cost link Y, overtime and timesheet N), base currency, `RSRC_TYPES` (nonlabor = RT_Equip); one
   RSRCRATE row (price, max units/time, start 1 January of this year as P6); Resource ID unique (case ignored) and
   within PREFER.rsrc_short_len. Tests: tests/test_assignments_add_delete.py.
+- **Out-of-sequence fixes applied** (4.1.0, plan F9): `p6_fix_out_of_sequence` (tools/engine.py, after
+  `p6_out_of_sequence`). In one write session: `_oos_links` (the links now), `_oos_fix_list` (fixes= one per link, or
+  fix= for every link, never the dates fix), `_cpm_load` + run for the before measure (`_oos_measure`: finish,
+  critical, negative float of open activities), then per link `_oos_fix_one` recomputes `_oos_proposals` with
+  `_oos_ends` and applies the chosen one through `_rel_update`, `_rel_delete` or `_act_update` (record_predecessor_
+  progress only with the real dates the proposal's item lists) inside `_batch`; the after measure loads the network
+  again from the same write connection (no cache), so it sees the uncommitted edits; `_batch_commit` with the effect
+  line as tail. Proposals name a predecessor in another project with `other_project` (the 4.0 key). Tests:
+  tests/test_oos_fix.py.
 - **Steps, notebooks and expenses writes** (4.1.0, plan F7): `p6_update_steps`, `p6_update_notebooks`,
   `p6_update_expenses` (tools/writes.py, shared body `_detail_batch`) on `core/details.py` (`_step_set`, `_note_set`,
   `_expense_set`: one item each, `action` add / update / delete, or set / append / delete for notebooks; registry

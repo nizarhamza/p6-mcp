@@ -211,7 +211,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-80 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 29 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+81 tools: 44 read-only (11 of them in the Basic profile), 5 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 38 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -320,6 +320,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_update_steps` | Adds, changes or deletes activity steps, with the physical % P6 derives from them | Write |  |  |
 | `p6_update_notebooks` | Writes, appends to or deletes activity notebook topics from plain text | Write |  |  |
 | `p6_update_expenses` | Adds, changes or deletes activity expenses (costs, units, category, account, vendor) | Write |  |  |
+| `p6_fix_out_of_sequence` | Applies chosen out-of-sequence fixes in one transaction, with the engine's effect on the finish | Write |  |  |
 | `p6_update_udfs` | Sets or clears one or many activity UDF values in one change | Write |  |  |
 | `p6_update_activity_codes` | Assigns, replaces or clears activity code values of many activities in one change | Write |  |  |
 | `p6_move_activities` | Moves activities to another WBS of their project in one change | Write |  |  |

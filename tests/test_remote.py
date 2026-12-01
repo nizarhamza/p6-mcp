@@ -76,6 +76,7 @@ def test_every_tool_has_a_remote_decision(server):
     assert kinds["p6_create_baseline"] == kinds["p6_set_baseline"] == "write"  # 4.1.0: remote edits switch + scope
     assert kinds["p6_update_calendar"] == "write"  # 4.1.0 (F6)
     assert {kinds[t] for t in ("p6_update_steps", "p6_update_notebooks", "p6_update_expenses")} == {"write"}  # F7
+    assert kinds["p6_fix_out_of_sequence"] == "write"  # 4.1.0 (F9)
     # 3.6.0: activity code values and WBS moves are writes, as p6_update_activities: remote writes switch + scope
     assert kinds["p6_update_activity_codes"] == kinds["p6_move_activities"] == "write"
     assert policy.REMOTE_FILE_TOOLS == EXPECTED_FILES and kinds["p6_import_xer"] == "write"

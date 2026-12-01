@@ -42,7 +42,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("Edits (off by default)", ["p6_update_activities", "p6_import_progress", "p6_add_activities",
                                 "p6_update_assignments", "p6_add_assignments", "p6_delete_assignments",
                                 "p6_create_resource", "p6_update_calendar", "p6_update_steps", "p6_update_notebooks",
-                                "p6_update_expenses", "p6_update_udfs",
+                                "p6_update_expenses", "p6_fix_out_of_sequence", "p6_update_udfs",
                                 "p6_update_activity_codes",
                                 "p6_move_activities", "p6_add_relationships", "p6_update_relationships",
                                 "p6_delete_relationships", "p6_set_schedule_options", "p6_create_eps",
@@ -142,6 +142,8 @@ SUMMARY = {
     "p6_create_eps": "Creates an EPS node",
     "p6_create_baseline": "Saves a copy of a project as a new baseline, as P6 does, optionally assigned as its "
                           "project or user baseline",
+    "p6_fix_out_of_sequence": "Applies chosen out-of-sequence fixes in one transaction, with the engine's effect "
+                              "on the finish",
     "p6_update_steps": "Adds, changes or deletes activity steps, with the physical % P6 derives from them",
     "p6_update_notebooks": "Writes, appends to or deletes activity notebook topics from plain text",
     "p6_update_expenses": "Adds, changes or deletes activity expenses (costs, units, category, account, vendor)",
