@@ -72,6 +72,7 @@ def test_every_tool_has_a_remote_decision(server):
     assert kinds["p6_pmdb_refresh"] == "write"  # rewrites the local copy: remote edits switch + scope, as a pull
     assert kinds["p6_trend"] == "read"  # 3.5.0: read only, offered to remote clients
     assert kinds["p6_portfolio"] == kinds["p6_list_expenses"] == "read"  # 3.8.0: read only, offered remotely
+    assert kinds["p6_create_baseline"] == kinds["p6_set_baseline"] == "write"  # 4.1.0: remote edits switch + scope
     # 3.6.0: activity code values and WBS moves are writes, as p6_update_activities: remote writes switch + scope
     assert kinds["p6_update_activity_codes"] == kinds["p6_move_activities"] == "write"
     assert policy.REMOTE_FILE_TOOLS == EXPECTED_FILES and kinds["p6_import_xer"] == "write"

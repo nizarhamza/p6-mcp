@@ -222,7 +222,7 @@ from p6mcp.tools.writes import p6_move_activities, p6_update_activity_codes  # n
 from p6mcp.tools.progress import p6_import_progress  # noqa: F401  (re-exported)
 from p6mcp.tools.admin import (  # noqa: F401  (re-exported)
     p6_backup_database, p6_create_eps, p6_delete_project, p6_edit_log, p6_list_backups, p6_list_eps, p6_restore_backup,
-    p6_set_schedule_options,
+    p6_set_schedule_options, p6_create_baseline, p6_set_baseline,
 )
 from p6mcp.tools.xer import p6_export_xer, p6_import_xer, p6_inspect_xer  # noqa: F401  (re-exported)
 from p6mcp.tools.export import p6_export_dashboard, p6_export_lookahead  # noqa: F401  (re-exported)

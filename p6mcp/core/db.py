@@ -251,6 +251,15 @@ def _next_key(con: sqlite3.Connection, table: str, id_col: str) -> int:
     return new_id
 
 
+def _next_keys(con: sqlite3.Connection, table: str, id_col: str, n: int) -> int:
+    """Reserve n consecutive IDs as _next_key does (one counter, never below MAX(id)+1); returns the first."""
+    first = _next_key(con, table, id_col)
+    if n > 1:
+        con.execute("UPDATE NEXTKEY SET key_seq_num = ? WHERE lower(key_name) = lower(?)",
+                    (first + n, f"{table}_{id_col}"))
+    return first
+
+
 def _project_id(con, project: str) -> int:
     r = con.execute(
         "SELECT proj_id FROM PROJECT WHERE proj_short_name = ?" + _alive(con, "PROJECT"),

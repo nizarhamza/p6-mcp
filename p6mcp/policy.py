@@ -52,6 +52,7 @@ TOOL_KIND: dict[str, str] = {
     "p6_add_relationships": WRITE, "p6_update_relationships": WRITE, "p6_delete_relationships": WRITE,
     "p6_create_eps": WRITE, "p6_import_xer": WRITE,
     "p6_set_schedule_options": WRITE, "p6_backup_database": WRITE,
+    "p6_create_baseline": WRITE, "p6_set_baseline": WRITE,  # 4.1.0: baseline copy, project baseline
     "p6_eppm_schedule": WRITE,  # schedules on the P6 EPPM server (two-step flow), then pulls
     "p6_eppm_discard": WRITE,  # drops pending changes of the local working copy (the server is not touched)
     # destructive

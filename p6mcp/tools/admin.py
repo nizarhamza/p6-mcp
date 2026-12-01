@@ -1,4 +1,5 @@
-"""Database administration tools: backups and restore, edit log, EPS, schedule options, project delete."""
+"""Database administration tools: backups and restore, edit log, EPS, schedule options, project delete,
+baselines."""
 
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ from p6mcp.registry import (
 )
 from p6mcp.core.db import (
     _alive, _backup, _backup_dir, _backup_file, BACKUP_NAME, _backup_taken_at, _check_page, _cols, _connect, _fmt_dt,
-    _guard_write, _now_str, _parse_dt, _project_id, _projects_of, _ro_uri, _slice, _stamp_cols, _update, _write_refusal,
+    _guard_write, _now_str, _parse_dt, _prefer, _project_id, _projects_of, _ro_uri, _slice, _stamp_cols, _update,
+    _write_refusal,
 )
 from p6mcp.core.props import (
     CHECK_SPEC, _lpl_arg, _norm_opt, _opt_rows, _project_row, _props, _sched_write, _set_props, _task_id_by_code,
@@ -26,8 +28,8 @@ from p6mcp.core.props import (
 from p6mcp.core.editlog import _log_dir, _log_entries, _log_ts, _log_write, _schedule_state, _undone_fn
 from p6mcp.core.wbs_codes import _eps_nodes, _eps_tree, _eps_wbs_id
 from p6mcp.core.writes import (
-    _commit, _create_eps, _cross_links, DEL_CLEAR, _del_sets, _delete_rows, _delete_targets, _empty_eps, _eps_ancestors,
-    _orphans, _write_session,
+    _baselines_of, _bl_copy, _commit, _create_eps, _cross_links, DEL_CLEAR, _del_sets, _delete_rows, _delete_targets,
+    _empty_eps, _eps_ancestors, _orphans, _write_session,
 )
 from p6mcp.core.xer import _xer_read
 from p6mcp.tools.database import p6_schedule_options
@@ -458,4 +460,140 @@ def p6_delete_project(project: ProjectList, include_baselines: bool = True, allo
         elif res.get("applied"):
             res["next"] = _t("Open P6: the projects are gone. Reschedule (F9) the projects listed in "
                              "cross_project_links.")
+        return res
+
+
+# ----------------------------------------------------------------- baselines (plan 4.0 F1)
+
+BL_CURRENT = ("current", "<current project>", "none")  # P6's "<Current Project>": no separate project baseline
+
+
+def _bl_target(con, project: str) -> dict:
+    """PROJECT row of the project a baseline tool works on: a project, not a baseline or an EPS node."""
+    row = _project_row(con, project)
+    if row.get("orig_proj_id"):
+        of = con.execute("SELECT proj_short_name FROM PROJECT WHERE proj_id = ?", (row["orig_proj_id"],)).fetchone()
+        raise ValueError(_t("{project} is a baseline of {of}: give the project itself", project=project,
+                            of=of[0] if of else row["orig_proj_id"]))
+    return row
+
+
+def _bl_base_type(con, baseline_type: Optional[str]) -> tuple[Optional[int], Optional[str]]:
+    """(base_type_id, name) of a BASETYPE name (exact, then case ignored); (None, None) when not given."""
+    if baseline_type is None:
+        return None, None
+    if not {"base_type_id", "base_type"} <= _cols(con, "BASETYPE"):
+        raise ValueError(_t("Baseline type not found: {baseline_type!r}: {types}", baseline_type=baseline_type,
+                            types=[]))
+    rows = con.execute("SELECT base_type_id, base_type FROM BASETYPE" + _alive(con, "BASETYPE")).fetchall()
+    hit = [r for r in rows if r[1] == baseline_type] or [r for r in rows if str(r[1]).lower() == baseline_type.lower()]
+    if len(hit) != 1:
+        raise ValueError(_t("Baseline type not found: {baseline_type!r}: {types}", baseline_type=baseline_type,
+                            types=[r[1] for r in rows]))
+    return hit[0][0], hit[0][1]
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+def p6_create_baseline(project: ProjectId, baseline_id: Optional[str] = None, name: Optional[str] = None,
+                       baseline_type: Optional[str] = None, set_as_project_baseline: bool = False,
+                       confirm: bool = False) -> dict:
+    """Save a copy of the project as a new baseline (P6 Project > Maintain Baselines > Add, copy of the current
+    project): WBS, activities with their dates and float, relationships inside the project, assignments, codes,
+    UDF values, notebooks, steps, expenses, project calendars and schedule options, stored like P6 baselines
+    (hidden from the EPS, listed by p6_list_projects include_baselines=True). Links to other projects are not
+    copied. baseline_id: its Project ID (default the project's with a -B number); name: its project name
+    (default the project's); baseline_type: a BASETYPE name; set_as_project_baseline makes it the project
+    baseline (p6_set_baseline changes it later). Refused beyond P6's maximum baselines per project. p6_delete_project
+    deletes a baseline."""
+    with _write_session(confirm) as (con, backup):
+        row = _bl_target(con, project)
+        pid = row["proj_id"]
+        bls = _baselines_of(con, pid)
+        cap = _prefer(con, "max_base_cnt")
+        if cap and len(bls) >= cap:
+            raise ValueError(_t("{project} already has {n} baselines, the maximum this database allows "
+                                "(Admin Preferences): delete one first.", project=project, n=len(bls)))
+        bt_id, bt_name = _bl_base_type(con, baseline_type)
+        short = (baseline_id or "").strip() or None
+        if short is None:  # the next free <Project ID>-B<n>
+            n = len(bls) + 1
+            while con.execute("SELECT 1 FROM PROJECT WHERE proj_short_name = ?", (f"{project}-B{n}",)).fetchone():
+                n += 1
+            short = f"{project}-B{n}"
+        if con.execute("SELECT 1 FROM PROJECT WHERE proj_short_name = ?" + _alive(con, "PROJECT"), (short,)).fetchone():
+            raise ValueError(_t("Project ID {short!r} already exists: pass another baseline_id.", short=short))
+        limit = _prefer(con, "proj_short_len") or 40
+        if len(short) > limit:
+            raise ValueError(_t("Project ID is limited to {limit} characters in this database: pass a shorter "
+                                "baseline_id.", limit=limit))
+        now = _now_str(con)
+        new_pid, counts, left = _bl_copy(con, pid, short, name, bt_id, now)
+        before = next((b["project"] for b in bls if b["project_baseline"]), None)
+        if set_as_project_baseline:
+            _update(con, "PROJECT", {"proj_id": pid},
+                    {"sum_base_proj_id": new_pid, **_stamp_cols(con, "PROJECT", now, create=False)})
+        plan = [_t("Copy {project} as baseline {baseline} ({acts} activities, {links} relationships, {asg} "
+                   "assignments)", project=project, baseline=short, acts=counts.get("TASK", 0),
+                   links=counts.get("TASKPRED", 0), asg=counts.get("TASKRSRC", 0))]
+        if bt_name:
+            plan.append(_t("Baseline type: {baseline_type}", baseline_type=bt_name))
+        if set_as_project_baseline:
+            plan.append(_t("Project baseline of {project}: {old} -> {new}", project=project,
+                           old=before or _t("current project"), new=short))
+        plan.append(_t("Rows copied: {rows}", rows=", ".join(f"{t} {n}" for t, n in sorted(counts.items()))))
+        if left.get("TASKPRED other projects"):
+            plan.append(_t("Not copied: {n} relationships to or from other projects", n=left["TASKPRED other projects"]))
+        if backup:
+            plan.append(_t("Backup: {path}", path=backup))
+        log = [{"operation": "create_baseline", "proj_id": pid, "table": "PROJECT",
+                "keys": {"proj_id": new_pid, "baseline": short, "of": project},
+                "before": {"project_baseline": before} if set_as_project_baseline else None,
+                "after": {"rows": counts, "base_type": bt_name,
+                          **({"project_baseline": short} if set_as_project_baseline else {})},
+                "summary": plan[0]}]
+        res = _commit(con, plan, confirm, log=log)
+        res.update(baseline={"project": short, "of": project, "base_type": bt_name,
+                             "project_baseline": bool(set_as_project_baseline)},
+                   counts=counts, not_copied=left, baselines={"count": len(bls) + 1, "max": cap})
+        if res.get("applied"):
+            res["next"] = _t("Open P6: the baseline is listed in Project > Maintain Baselines.")
+        return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+def p6_set_baseline(project: ProjectId, baseline: str, confirm: bool = False) -> dict:
+    """Set the project baseline of a project (P6 Project > Assign Baselines): baseline is the Project ID of one
+    of its baselines (p6_list_projects include_baselines=True), or 'current' for P6's <Current Project> (no
+    separate baseline). Baseline variance and earned value read the project baseline; no F9 is needed."""
+    with _write_session(confirm) as (con, backup):
+        row = _bl_target(con, project)
+        pid = row["proj_id"]
+        bls = _baselines_of(con, pid)
+        before = next((b["project"] for b in bls if b["project_baseline"]), None)
+        if str(baseline).strip().lower() in BL_CURRENT:
+            new_id, new = None, None
+        else:
+            hit = next((b for b in bls if b["project"] == baseline), None)
+            if hit is None:
+                raise ValueError(_t("{baseline!r} is not a baseline of {project}: {baselines}", baseline=baseline,
+                                    project=project, baselines=[b["project"] for b in bls] or _t("none")))
+            new_id, new = hit["proj_id"], hit["project"]
+        if row.get("sum_base_proj_id") == new_id:
+            return {"applied": False, "unchanged": True,
+                    "project_baseline": new or _t("current project"),
+                    "next": _t("Nothing to change: {baseline} is already the project baseline of {project}.",
+                               baseline=new or _t("current project"), project=project)}
+        _update(con, "PROJECT", {"proj_id": pid},
+                {"sum_base_proj_id": new_id, **_stamp_cols(con, "PROJECT", _now_str(con), create=False)})
+        plan = [_t("Project baseline of {project}: {old} -> {new}", project=project,
+                   old=before or _t("current project"), new=new or _t("current project"))]
+        if backup:
+            plan.append(_t("Backup: {path}", path=backup))
+        res = _commit(con, plan, confirm, log=[{
+            "operation": "set_baseline", "proj_id": pid, "table": "PROJECT",
+            "keys": {"proj_id": pid}, "before": {"sum_base_proj_id": row.get("sum_base_proj_id"), "baseline": before},
+            "after": {"sum_base_proj_id": new_id, "baseline": new}, "summary": plan[0]}])
+        res["project_baseline"] = new or _t("current project")
+        if res.get("applied"):
+            res["next"] = _t("Open P6: Project > Assign Baselines shows it; no F9 is needed.")
         return res

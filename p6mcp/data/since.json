@@ -1,6 +1,6 @@
 {
- "last_tag": "3.8.0",
- "next": "4.0.0",
+ "last_tag": "4.0.0",
+ "next": "4.1.0",
  "schema": 1,
  "tools": {
   "p6_add_activities": {
@@ -55,6 +55,16 @@
     "project": "1.0.0"
    },
    "since": "1.0.0"
+  },
+  "p6_create_baseline": {
+   "args": {
+    "baseline_id": "4.1.0",
+    "baseline_type": "4.1.0",
+    "name": "4.1.0",
+    "project": "4.1.0",
+    "set_as_project_baseline": "4.1.0"
+   },
+   "since": "4.1.0"
   },
   "p6_create_eps": {
    "args": {
@@ -634,6 +644,13 @@
     "project": "1.0.0"
    },
    "since": "1.0.0"
+  },
+  "p6_set_baseline": {
+   "args": {
+    "baseline": "4.1.0",
+    "project": "4.1.0"
+   },
+   "since": "4.1.0"
   },
   "p6_set_schedule_options": {
    "args": {
