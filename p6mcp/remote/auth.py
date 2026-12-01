@@ -59,7 +59,7 @@ def grant_of(token: Optional[AccessToken]) -> Optional[str]:
     """The OAuth connection a token belongs to (its client id when the verifier gives no grant)."""
     if token is None:
         return None
-    claims = getattr(token, "claims", None) or {}  # mcp 1.x AccessToken has no claims
+    claims = token.claims or {}
     return str(claims.get("grant") or token.client_id)
 
 
@@ -94,10 +94,7 @@ def _public_host(host: str) -> bool:
 
 
 async def http_fetch(url: str) -> tuple[int, bytes]:
-    try:
-        import httpx2 as httpx
-    except ImportError:  # mcp 1.x
-        import httpx
+    import httpx2 as httpx  # the HTTP client of mcp 2.x
     async with httpx.AsyncClient(timeout=CIMD_TIMEOUT, follow_redirects=False) as c:
         async with c.stream("GET", url, headers={"accept": "application/json"}) as r:
             body = b""

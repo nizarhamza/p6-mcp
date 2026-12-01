@@ -4,8 +4,7 @@
     p6mcp-server clients register cursor vscode ...   (or --detected: every installed client)
     p6mcp-server clients unregister cursor ...
     p6mcp-server clients snippet [stdio|http|vscode]
-    p6mcp-server clients skills install|remove cursor ...   (or --detected: every client with a skills folder;
-                                                              "commands", the name before 1.8, still works)
+    p6mcp-server clients skills install|remove cursor ...   (or --detected: every client with a skills folder)
 
 Exit code 0 when every requested action succeeded, 1 otherwise. Output is plain ASCII.
 """
@@ -32,7 +31,7 @@ def main(argv=None) -> int:
         p.add_argument("--detected", action="store_true", help="every installed client")
     sn = sub.add_parser("snippet")
     sn.add_argument("kind", nargs="?", default="stdio", choices=("stdio", "http", "vscode"))
-    for name in ("skills", "commands"):  # commands: P6 MCP 1.4 to 1.7 (installer of an older version)
+    for name in ("skills",):
         cm = sub.add_parser(name, help="P6 skills in the clients' skills folders")
         cm.add_argument("action", choices=("install", "remove"))
         cm.add_argument("ids", nargs="*")
@@ -40,7 +39,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     data = config.read_file()[0] or config.DEFAULTS
-    if a.cmd in ("skills", "commands"):
+    if a.cmd == "skills":
         return _skills(ap, a, data)
     http = clients.target(data)
     if a.cmd == "list":

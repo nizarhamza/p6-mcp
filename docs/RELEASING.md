@@ -46,7 +46,9 @@ build with `signtool verify /pa /v`.
 ## Release
 
 1. Update the version in `p6mcp/__init__.py`, `server.json` (`version` and the bundle URL; `tests/test_registry.py`
-   checks both) and `CHANGELOG.md`, commit.
+   checks both) and `CHANGELOG.md`, run `python tools/gen_since.py` (`p6mcp/data/since.json`: the first release of
+   each tool and argument, its `next` must be this version), commit. After the tag, start the next cycle with
+   `python tools/gen_since.py --next <next version>` (the skill shop checks skills against it).
 2. Tag and push: `git tag v3.0.0 && git push origin v3.0.0`.
 3. The **Release** workflow checks that the tag matches the version, runs the tests, builds, signs
    (if configured), and creates a **draft** GitHub release with the artifacts and checksums.

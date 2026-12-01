@@ -7,10 +7,12 @@ Secrets (database passwords, the HTTP token) never go in this file: see p6mcp.cr
 Resolution order of the effective settings (`load()`): defaults, then the file, then environment
 variables. The environment variables are an explicit selection made by whoever wrote the client
 config, so they count as a confirmed database:
-  P6_DB_PATH, P6_USER, P6_BACKUP_DIR, P6_LOG_DIR, P6_SKIP_PROCESS_CHECK=1 (as in server v2),
-  P6MCP_TOOL_PROFILE=basic|full, P6MCP_ALLOW_WRITES=0|1.
-Without a config file, P6_DB_PATH keeps the v2 layout (backups and edit log beside the database,
-one backup per server process), so an existing deployment keeps its history.
+  P6_DB_PATH, P6_USER, P6_BACKUP_DIR, P6_LOG_DIR, P6_SKIP_PROCESS_CHECK=1,
+  P6MCP_TOOL_PROFILE=basic|full|review, P6MCP_ALLOW_WRITES=0|1.
+P6_DB_PATH uses the standard folders (%LOCALAPPDATA%\\P6MCP\\backups and editlog) like any other database (4.0,
+plan B8: the 2.x layout beside the database is gone); an edit log the 2.x layout left beside the database
+(p6_mcp_logs) is still read for one release (legacy_log_dir). A config file written before 1.9 (schema_version
+below 3) is no longer converted: load reports it and the Settings app offers a reset (the old file is kept).
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from p6mcp import instructions, skills
 from p6mcp.messages import _join, _t
 
 CONFIG_VERSION = 4
+LEGACY_LOG = "p6_mcp_logs"  # the 2.x edit log folder beside the database (read in 4.0, then dropped)
 APP_DIR_NAME = "P6MCP"
 TOOL_PROFILES = ("basic", "review", "full")  # review: 3.8.0 (an older version refuses the value, as config_error)
 TRANSPORTS = ("stdio", "http")
@@ -76,13 +79,10 @@ DEFAULTS: dict[str, Any] = {
     "language": "auto",
     "run_at_startup": False,
     "start_minimized": True,
-    "update_check": True,         # legacy key (<= 1.2.0): its False also turns auto_update off
     "auto_update": True,          # check, download and install new releases (tray app)
     "clients_ignored": [],        # client ids whose registration offer the user declined for good
     "instructions_disabled": [],  # built-in server instruction ids turned off (p6mcp.instructions)
     "custom_instructions": [],    # the user's own instruction lines [{text, enabled}]
-    "skills_disabled": [],        # 1.8: built-in skill names turned off, carried as enabled false by the core
-                                  #   set install (p6mcp.core_skills), then emptied
     "custom_skills": [],          # every skill [{name, title, description, args, template, files, enabled,
                                   #   source {shop, version, sha256, content_sha}}]: shop ones and the user's
     "core_skills_installed": False,  # the Settings app installed the core set (until then: the bundled copy)
@@ -124,43 +124,6 @@ def config_path() -> str:
 
 # ----------------------------------------------------------------- migrations
 
-def _migrate_0_to_1(d: dict) -> dict:
-    """Version 0 = a hand-written file without schema_version: {"db_path": ...} at most."""
-    d = dict(d)
-    path = d.pop("db_path", None)
-    if path and not d.get("databases"):
-        # a path written by hand is an explicit choice, but it was never tested: the Settings app
-        # asks for a test before it becomes usable
-        d["databases"] = [{"name": "default", "kind": "sqlite", "path": path, "confirmed": False}]
-        d["active_database"] = "default"
-    d["schema_version"] = 1
-    return d
-
-
-def _migrate_1_to_2(d: dict) -> dict:
-    """1.8.0: P6 commands became skills (custom_commands -> custom_skills with reference files,
-    commands_disabled -> skills_disabled)."""
-    d = dict(d)
-    if "custom_commands" in d:
-        items = d.pop("custom_commands")
-        d["custom_skills"] = [dict(it, files=it.get("files", [])) if isinstance(it, dict) else it
-                              for it in items] if isinstance(items, list) else items
-    if "commands_disabled" in d:
-        d["skills_disabled"] = d.pop("commands_disabled")
-    d["schema_version"] = 2
-    return d
-
-
-def _migrate_2_to_3(d: dict) -> dict:
-    """1.9.0: no built-in skills. The core set comes from the skill shop: the Settings app installs it at its
-    next start (p6mcp.core_skills.run_first_start, which needs the network, so not here) and sets
-    core_skills_installed; until then the bundled copy is offered. skills_disabled stays for that install."""
-    d = dict(d)
-    d["core_skills_installed"] = False
-    d["schema_version"] = 3
-    return d
-
-
 def _migrate_3_to_4(d: dict) -> dict:
     """3.0.0: P6 EPPM servers (eppm_profiles, eppm_active, data_source eppm). Nothing to convert: the bump keeps
     an older version from reading a file whose data_source it does not know."""
@@ -171,8 +134,11 @@ def _migrate_3_to_4(d: dict) -> dict:
     return d
 
 
-MIGRATIONS = {0: _migrate_0_to_1, 1: _migrate_1_to_2, 2: _migrate_2_to_3,
-              3: _migrate_3_to_4}  # from version -> version + 1
+MIGRATIONS = {3: _migrate_3_to_4}  # from version -> version + 1 (4.0: none before 1.9, see OLDEST)
+OLDEST = 3  # schema_version of 1.9.0: an older file is refused (Settings offers a reset)
+OLD_CONFIG = ("config.json was written by MCP for Primavera P6 before 1.9 (schema_version {version}): 4.0 no "
+              "longer converts it. Open MCP for Primavera P6 Settings and reset it (the old file is kept beside "
+              "it), then select the database again.")
 
 
 def migrate(d: dict) -> tuple[dict, list[str]]:
@@ -180,6 +146,8 @@ def migrate(d: dict) -> tuple[dict, list[str]]:
     v = d.get("schema_version", 0)
     if not isinstance(v, int) or v < 0:
         raise ConfigError(_t("schema_version must be a whole number, got {value!r}", value=v))
+    if v < OLDEST:
+        raise ConfigError(_t(OLD_CONFIG, version=v))
     if v > CONFIG_VERSION:
         raise ConfigError(_t("config.json was written by a newer MCP for Primavera P6 (schema_version {version}, "
                              "this version reads {reads}). Update MCP for Primavera P6.", version=v,
@@ -213,8 +181,6 @@ def validate(d: dict) -> dict:
     have written them) but ignored."""
     out = copy.deepcopy(DEFAULTS)
     out.update(d)
-    if "auto_update" not in d and d.get("update_check") is False:  # a user who turned the old check off
-        out["auto_update"] = False
     errs = []
 
     def enum(key, allowed):
@@ -231,7 +197,7 @@ def validate(d: dict) -> dict:
     if not isinstance(out["xer_confirmed"], bool):
         errs.append("xer_confirmed must be true or false")
     for key in ("allow_writes", "backup_before_write", "block_when_p6_running", "run_at_startup",
-                "start_minimized", "update_check", "auto_update", "shop_enabled", "core_skills_installed"):
+                "start_minimized", "auto_update", "shop_enabled", "core_skills_installed"):
         if not isinstance(out[key], bool):
             errs.append(f"{key} must be true or false, got {out[key]!r}")
     if not isinstance(out["backup_retention"], int) or isinstance(out["backup_retention"], bool) \
@@ -550,7 +516,7 @@ NO_DB_MESSAGE = _t("No database configured. Open MCP for Primavera P6 Settings t
 @dataclass(frozen=True)
 class Settings:
     """What the server uses for one tool call."""
-    source: str                       # "config", "env" (P6_DB_PATH without config file) or "none"
+    source: str                       # "config", "env" (P6_DB_PATH) or "none"
     db_path: str = ""                 # "" when no usable database is selected
     db_name: Optional[str] = None
     db_problem: Optional[str] = None  # why db_path is empty or unusable (user-facing)
@@ -565,7 +531,7 @@ class Settings:
     backup_dir: str = ""
     backup_retention: int = 10
     edit_log_dir: str = ""
-    legacy_log_dir: Optional[str] = None  # v2 edit log folder beside the database, still read
+    legacy_log_dir: Optional[str] = None  # 2.x edit log folder beside the database, still read (4.0 only)
     block_when_p6_running: bool = True
     p6_user: str = "ADMIN"
     trusted_schemas: tuple[str, ...] = ()
@@ -679,13 +645,10 @@ def load(override: Optional[dict] = None) -> Settings:
     if switched and problem:
         problem = _join("", (problem, SWITCHED_NOTE))
 
-    legacy = source == "env"  # v2 layout: files beside the database, one backup per process
     db_dir = os.path.dirname(db_path) if db_path else ""
-    backup_dir = os.environ.get("P6_BACKUP_DIR") or cfg.get("backup_dir") or (
-        os.path.join(db_dir, "p6_mcp_backups") if legacy and db_dir else os.path.join(localdata_dir(), "backups"))
-    log_dir = os.environ.get("P6_LOG_DIR") or cfg.get("edit_log_dir") or (
-        os.path.join(db_dir, "p6_mcp_logs") if legacy and db_dir else os.path.join(localdata_dir(), "editlog"))
-    legacy_log = os.path.join(db_dir, "p6_mcp_logs") if db_dir else None
+    backup_dir = os.environ.get("P6_BACKUP_DIR") or cfg.get("backup_dir") or os.path.join(localdata_dir(), "backups")
+    log_dir = os.environ.get("P6_LOG_DIR") or cfg.get("edit_log_dir") or os.path.join(localdata_dir(), "editlog")
+    legacy_log = os.path.join(db_dir, LEGACY_LOG) if db_dir else None  # 2.x edit log beside the database: read
     if legacy_log and os.path.normcase(os.path.abspath(legacy_log)) == os.path.normcase(os.path.abspath(log_dir)):
         legacy_log = None
 
@@ -704,9 +667,7 @@ def load(override: Optional[dict] = None) -> Settings:
         pmdb=pmdb,
         tool_profile=profile, allow_writes=cfg["allow_writes"] if allow is None else allow,
         backup_before_write=cfg["backup_before_write"],
-        backup_scope="session" if legacy and data is None else cfg["backup_scope"],
-        # v2 layout: never prune a folder of backups the user built up before the config file existed
-        backup_dir=backup_dir, backup_retention=0 if legacy and data is None else cfg["backup_retention"],
+        backup_scope=cfg["backup_scope"], backup_dir=backup_dir, backup_retention=cfg["backup_retention"],
         edit_log_dir=log_dir,
         legacy_log_dir=legacy_log, block_when_p6_running=block,
         p6_user=os.environ.get("P6_USER") or cfg["p6_user"], trusted_schemas=tuple(cfg["trusted_schemas"]),

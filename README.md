@@ -759,7 +759,7 @@ Yes, under the Apache License 2.0.
 | XER files | written by P6 Professional 24.12, and by the server's own export |
 | P6 Professional on SQL Server or Oracle | not yet tested on a real server: simulated SQL Server and Oracle servers in the tests |
 | MCP clients | registration tested on sample configuration files of every client listed above; stdio and HTTP tested with the MCP Python SDK client; end-to-end use with each client is in the release checklist. Codex and the ChatGPT tunnel are not tested yet |
-| MCP SDK | mcp 2.3 (1.8 or later supported) |
+| MCP SDK | mcp 2.3 or later 2.x (4.0 needs 2.x) |
 
 ## Troubleshooting
 

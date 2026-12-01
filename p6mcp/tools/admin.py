@@ -47,7 +47,7 @@ def p6_backup_database() -> dict:
 def p6_edit_log(project: Optional[ProjectId] = None, since: Optional[DateTimeStr] = None,
                 offset: Offset = 0, limit: Limit = 50) -> dict:
     """Confirmed writes of this server on this database, newest first, from the persistent edit log
-    (p6_mcp_logs/edits_YYYYMMDD.jsonl next to the database, kept across restarts): {total, offset,
+    (editlog/edits_YYYYMMDD.jsonl in the app's folder, kept across restarts): {total, offset,
     returned, next_offset, rows, log_dir}. Row: ts, tool, operation, project, table, keys (task_id,
     task_pred_id...), before, after (changed values as stored: hours, codes), summary, backup in
     force, commit (one id per confirmed call), stale_projects, undone (made after a backup that

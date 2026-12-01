@@ -49,6 +49,15 @@ release with its replacement in the message.
   runs the check and returns the same comparison under `compare`; comparing two saved snapshots without a new run is
   no longer offered. An unknown snapshot id now lists the project's latest snapshot ids in the refusal. The 3.8.0
   `deprecations` notices are gone with it: every form they announced is refused.
+- B8: compatibility code dropped. The `update_check` and `skills_disabled` settings are no longer read (a file that
+  holds them keeps loading). A config file written before 1.9 (`schema_version` below 3) is no longer converted: the
+  server reports it and Settings offers its reset (the old file is kept beside the new one). The conversion of the
+  1.4 to 1.7 command files and the `clients commands` alias of the command line are gone. The mcp 1.x shims are gone:
+  the `mcp` package 2.3 or later 2.x is required. `P6_DB_PATH` (a client configuration that sets the database) no
+  longer writes its backups and edit log beside the database: they go to the standard `%LOCALAPPDATA%\P6MCP\backups`
+  and `editlog`, with the configured retention; the 2.x edit log beside the database (`p6_mcp_logs`) is still read in
+  4.0, so a project edited before keeps its stale state.
+- Settings shows a one-time notice on the first 4.0 start: what changed, with a button to the release notes.
 - B5: brief rows by default: the 13 tools with `detail` (`p6_query_activities`, `p6_get_activity`,
   `p6_get_relationships`, `p6_critical_path`, `p6_float_paths`, `p6_lookahead`, `p6_milestones`, `p6_dangling`,
   `p6_driving_path`, `p6_float_origin`, `p6_redundant_links`, `p6_compare_projects`, `p6_update_integrity`) leave the
@@ -57,6 +66,12 @@ release with its replacement in the message.
 - O3: activity lists page 50 rows by default: `p6_get_relationships`, `p6_dangling`, `p6_driving_path`,
   `p6_float_origin`, `p6_redundant_links`, the `check=` pages of `p6_health_check` and the `flag=` pages of
   `p6_update_integrity` (were 100).
+
+### Added
+
+- `p6mcp/data/since.json` (packaged): the first release of every tool and argument, written from the release tags by
+  `tools/gen_since.py` (`--check` in the release steps). The skill shop's catalog check refuses a skill whose calls
+  need a newer app than its `min_app_version` (plan 7.3).
 
 ### Changed
 

@@ -6,8 +6,8 @@
   and offered by skills.all_skills until the core set is installed (the server's MCP prompts work meanwhile).
 - install(): each core skill from the live shop, else from the copy, stored like any shop install (source
   {shop, version, sha256, content_sha}: the Shop page shows later updates). first_start() runs it once at the
-  first start of the Settings app 1.9 (config schema 3, core_skills_installed): the names turned off in the
-  old skills_disabled are carried as enabled false. Restore core skills (Skills and Shop pages) runs it again.
+  first start of the Settings app (core_skills_installed). Restore core skills (Skills and Shop pages) runs it
+  again.
 - updates(): with auto_update on, the tray brings every skill installed from the shop and not edited here
   (skills.edited) to the shop's version; an edited one is left alone (the Shop page shows its update).
 No Qt here; the network goes through opener (the tests fake it).
@@ -152,23 +152,16 @@ def install(data: dict, opener=urllib.request.urlopen, index: Optional[dict] = N
 
 
 def first_start(data: dict, opener=urllib.request.urlopen, index: Optional[dict] = None) -> tuple[dict, dict]:
-    """Config schema 3, once: the core set installed (install), the shop skills of 1.8 given their content_sha
-    (1.8 dropped the source of an edited one), the names of skills_disabled installed turned off. When every
-    core skill is installed (or held by a skill of the user's), skills_disabled is emptied and
-    core_skills_installed set; otherwise both stay and the next start tries again."""
+    """Once: the core set installed (install), the shop skills of 1.8 given their content_sha (1.8 dropped the
+    source of an edited one). When every core skill is installed (or held by a skill of the user's),
+    core_skills_installed is set; otherwise the next start tries again."""
     data = json.loads(json.dumps(data))
     for c in data.get("custom_skills") or []:
         if isinstance(c.get("source"), dict) and not c["source"].get("content_sha"):
             c["source"]["content_sha"] = skills.content_sha(c)
-    off = list(data.get("skills_disabled") or [])
     data, rep = install(data, opener, index)
-    for name in off:
-        if name in rep["shop"] + rep["bundle"]:
-            _set_enabled(data, name, False)
     if not rep["failed"]:
-        data["skills_disabled"] = []
         data["core_skills_installed"] = True
-    rep["turned_off"] = [n for n in off if n in rep["shop"] + rep["bundle"]]
     return data, rep
 
 

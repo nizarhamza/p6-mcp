@@ -41,8 +41,7 @@ agent-skills; same-name skills deduplicated), so these three share ~/.claude/ski
 too would show Cursor duplicates); Cline ~/.cline/skills (docs.cline.bot/customization/skills; it reads
 .claude/skills only inside a workspace). Every client needs name = folder name and a description of at most
 1,024 characters. Claude Desktop has no skills folder (zip upload): it lists the server's MCP prompts itself;
-LM Studio has neither. Command folders of P6 MCP 1.4 to 1.7 (legacy_commands_dir, cleaned up): VS Code
-prompts folder, ~/.cursor/commands, ~/Documents/Cline/Workflows, ~/.claude/commands.
+LM Studio has neither.
 
 ~/.agents/skills (checked on 2026-11-28) is the user skills folder of Codex (learn.chatgpt.com/docs/build-skills),
 Zed (zed.dev/docs/ai/skills), Gemini CLI (geminicli.com/docs/cli/skills: alias of ~/.gemini/skills that wins over
@@ -115,9 +114,6 @@ class Cursor(Adapter):
     def skills_dir(self) -> str:  # Cursor also reads ~/.claude/skills: shared with Claude Code and VS Code
         return _claude_skills()
 
-    def legacy_commands_dir(self) -> str:
-        return os.path.join(_home(), ".cursor", "commands")
-
     def installed(self) -> bool:
         return (os.path.isdir(os.path.join(_home(), ".cursor"))
                 or os.path.isfile(os.path.join(_env("LOCALAPPDATA"), "Programs", "cursor", "Cursor.exe")))
@@ -137,9 +133,6 @@ class VSCode(Adapter):
 
     def skills_dir(self) -> str:  # VS Code also reads ~/.claude/skills (chat.useAgentSkills)
         return _claude_skills()
-
-    def legacy_commands_dir(self) -> str:
-        return os.path.join(_env("APPDATA"), self.folder, "User", "prompts")
 
     def installed(self) -> bool:
         if os.path.isdir(os.path.join(_env("APPDATA"), self.folder, "User")):
@@ -198,9 +191,6 @@ class Cline(Adapter):
     def skills_dir(self) -> str:  # global skills (Cline 3.48 and later)
         return os.path.join(_home(), ".cline", "skills")
 
-    def legacy_commands_dir(self) -> str:  # global workflows: ~/Documents/Cline/Workflows (home, not the shell folder)
-        return os.path.join(_home(), "Documents", "Cline", "Workflows")
-
     def _legacy(self) -> str:
         return os.path.join(_env("APPDATA"), "Code", "User", "globalStorage", "saoudrizwan.claude-dev", "settings",
                             "cline_mcp_settings.json")
@@ -242,9 +232,6 @@ class ClaudeCode(Adapter):
 
     def skills_dir(self) -> str:
         return _claude_skills()
-
-    def legacy_commands_dir(self) -> str:
-        return os.path.join(_home(), ".claude", "commands")
 
     def installed(self) -> bool:
         return os.path.isfile(self.config_path()) or os.path.isdir(os.path.join(_home(), ".claude"))

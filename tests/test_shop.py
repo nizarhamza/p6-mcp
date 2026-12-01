@@ -228,34 +228,33 @@ def test_builtin_entries_of_a_1_8_2_catalog():
 
 # ----------------------------------------------------------------- the core set (p6mcp.core_skills)
 
-GONE = "retired-check"  # a skill turned off in 1.8 that the core set does not hold (ignored by the install)
-
-
 def test_core_set_bundle_and_pending_offer():
-    assert len(CORE) >= 2 and [s.name for s in core_skills.bundled_skills()] == CORE and GONE not in CORE
-    data = config.validate(config.migrate({"schema_version": 2, "skills_disabled": [CORE[0], GONE]})[0])
-    assert skills.pending_core(data) and [s.name for s in skills.all_skills(data)] == CORE[1:]
+    assert len(CORE) >= 2 and [s.name for s in core_skills.bundled_skills()] == CORE
+    data = config.validate({})
+    assert skills.pending_core(data) and [s.name for s in skills.all_skills(data)] == CORE
+    # 4.0: skills_disabled is no longer read, a leftover key leaves no bundled skill out
+    assert [s.name for s in skills.all_skills(dict(data, skills_disabled=[CORE[0]]))] == CORE
     assert skills.pending_core(None) and not skills.pending_core({"core_skills_installed": True})
 
 
 def test_first_start_online_installs_the_core_set_from_the_shop():
     cat = Catalog(*[newer(n) for n in CORE], SKILL, core=CORE + ["float-watch"])
-    data = config.validate(config.migrate({"schema_version": 2, "skills_disabled": [CORE[0], GONE]})[0])
+    data = config.validate({"skills_disabled": [CORE[0]]})  # the key is no longer read
     new, rep = core_skills.first_start(data, cat.opener)
     assert rep["shop"] == CORE + ["float-watch"] and rep["bundle"] == rep["failed"] == [] and rep["error"] is None
-    assert new["core_skills_installed"] is True and new["skills_disabled"] == [] and rep["turned_off"] == [CORE[0]]
+    assert new["core_skills_installed"] is True and "turned_off" not in rep
     stored = by_name(new)
     assert list(stored) == CORE + ["float-watch"]  # a core skill only the live index has is installed too
-    assert stored[CORE[0]]["enabled"] is False and all(stored[n]["enabled"] for n in CORE[1:])  # 1.8 off: off
+    assert all(stored[n]["enabled"] for n in CORE)  # skills_disabled no longer turns a core skill off
     for n in stored:
         assert shop.status(new, cat.entry(n)) == shop.INSTALLED and not skills.edited(stored[n])
     assert all(stored[n]["description"].endswith("Newer.") for n in CORE)  # the shop's version, not the copy
     assert config.validate(new) == new
-    assert [s.name for s in skills.all_skills(new)] == CORE[1:] + ["float-watch"]  # no bundled copy any more
+    assert [s.name for s in skills.all_skills(new)] == CORE + ["float-watch"]  # no bundled copy any more
 
 
 def test_first_start_offline_uses_the_bundle_with_shop_sources():
-    data = config.validate({"skills_disabled": [CORE[0]]})
+    data = config.validate({"skills_disabled": [CORE[0]]})  # the key is no longer read
     new, rep = core_skills.first_start(data, offline)
     assert rep["bundle"] == CORE and rep["shop"] == [] and "offline" in rep["error"] and new["core_skills_installed"]
     stored = by_name(new)
@@ -263,7 +262,7 @@ def test_first_start_offline_uses_the_bundle_with_shop_sources():
         it = stored[row["name"]]
         assert it["source"] == {"shop": row["name"], "version": row["version"], "sha256": row["sha256"],
                                 "content_sha": skills.content_sha(it)}
-    assert stored[CORE[0]]["enabled"] is False
+    assert all(stored[n]["enabled"] for n in CORE)
     # the Shop page compares with the live catalog later: the same bytes are installed, a newer version is an update
     same = Catalog(raw={n: bundle_bytes(n) for n in CORE}, core=CORE)
     assert all(shop.status(new, same.entry(n)) == shop.INSTALLED for n in CORE)
@@ -271,7 +270,7 @@ def test_first_start_offline_uses_the_bundle_with_shop_sources():
     assert all(shop.status(new, later.entry(n)) == shop.UPDATE for n in CORE)
     upd, urep = core_skills.updates(new, later.opener)  # and the automatic update brings them to it
     assert urep["updated"] == CORE and all(shop.status(upd, later.entry(n)) == shop.INSTALLED for n in CORE)
-    assert by_name(upd)[CORE[0]]["enabled"] is False
+    assert all(by_name(upd)[n]["enabled"] for n in CORE)
 
 
 def test_first_start_after_a_shop_error_conflicts_and_newer_skills():
@@ -296,9 +295,9 @@ def test_first_start_after_a_shop_error_conflicts_and_newer_skills():
 def test_first_start_retries_when_a_core_skill_is_missing_and_keeps_1_8_shop_skills():
     cat = Catalog(SKILL, core=["float-watch"])
     del cat.files[f"{shop.SKILLS}/float-watch/{shop.META}"]  # a core skill of the shop that cannot be read, no copy
-    new, rep = core_skills.first_start(config.validate({"skills_disabled": ["delay-whatif"]}), cat.opener)
+    new, rep = core_skills.first_start(config.validate({}), cat.opener)
     assert rep["bundle"] == CORE and [f["name"] for f in rep["failed"]] == ["float-watch"]
-    assert new["core_skills_installed"] is False and new["skills_disabled"] == ["delay-whatif"]  # next start retries
+    assert new["core_skills_installed"] is False  # next start retries
 
     cat = Catalog(*[newer(n) for n in CORE], core=CORE)
     old = shop.install(config.validate({}), shop.fetch_skill(cat.entry(CORE[0]), cat.opener))
@@ -359,8 +358,8 @@ def profile(tmp_path, monkeypatch):
 
 def test_first_start_saves_and_rewrites_the_clients(profile):
     from p6mcp import clients
-    (profile / "config.json").write_text(json.dumps({"schema_version": 2, "tool_profile": "full",
-                                                     "skills_disabled": [CORE[0]]}), encoding="utf-8")
+    (profile / "config.json").write_text(json.dumps({"schema_version": 4, "tool_profile": "full"}),
+                                                    encoding="utf-8")
     ad = clients.get("claude_code")
     ad.install_skills("full", False)  # what the clients got before the first start: the bundled copy
     folder = profile / "User" / ".claude" / "skills"
@@ -375,7 +374,7 @@ def test_first_start_saves_and_rewrites_the_clients(profile):
     for s in skills.offered("full", False, saved):
         assert (folder / skills.folder_name(s) / "SKILL.md").read_text(encoding="utf-8") == skills.skill_md(s)
         assert s.description.endswith("Newer.")
-    assert ad.skills_state() == clients.SKILLS_INSTALLED and not (folder / (skills.PREFIX + CORE[0])).exists()
+    assert ad.skills_state() == clients.SKILLS_INSTALLED
     assert core_skills.run_first_start(cat.opener) is None  # once
 
     (profile / "config.json").write_text("{broken", encoding="utf-8")

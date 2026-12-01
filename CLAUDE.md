@@ -6,7 +6,8 @@ Guidance for Claude Code in this repository.
 
 MCP for Primavera P6 (called P6 MCP before 2.0; package, exe, folder and config names keep `p6mcp` / `P6MCP`): a
 local MCP server for **Primavera P6 Professional standalone (SQLite)** databases, packaged as a Windows product (server exe + Settings/tray app, installer, GitHub releases). Not affiliated with Oracle.
-Python 3.10+ (3.13 locally), FastMCP from the `mcp` SDK (1.8+ or 2.x shim).
+Python 3.10+ (3.13 locally), MCPServer (imported as FastMCP) from the `mcp` SDK 2.x (2.3 or later; 4.0 dropped
+the 1.x shims).
 
 **Never commit real project data**: no .db, .xer, logs, backups, screenshots or client names. Tests use the
 synthetic database built by `tests/fixtures/make_db.py`. Real-data regression tests (CPM against P6's F9)
@@ -53,11 +54,12 @@ stay outside this repository.
     module (a new family module also in the facade's imports, at its place in the tool list; `tools/gen_docs.py`
     then checks the README tables), a new parameter type in `registry.py`. `xerstore` and `eppm/store` import
     `core.xer` / `core.props` / `core.state` inside their functions: `core.state` imports them.
-- `p6mcp/config.py`: `%APPDATA%\P6MCP\config.json` (`P6MCP_CONFIG` overrides), `schema_version` + `MIGRATIONS`,
+- `p6mcp/config.py`: `%APPDATA%\P6MCP\config.json` (`P6MCP_CONFIG` overrides), `schema_version` + `MIGRATIONS` (from 3, the
+  1.9 schema; an older file raises `OLD_CONFIG` and Settings offers its reset),
   `validate`, atomic `save` (temp file + `os.replace`, `.bak` kept), `load()` -> frozen `Settings` (cached on
   mtime/size; never raises: `config_error`, `db_problem`). Env vars win (`P6_DB_PATH` = explicit selection,
-  `P6MCP_TOOL_PROFILE`, `P6MCP_ALLOW_WRITES`...). P6_DB_PATH without a config file keeps the v2 layout
-  (files beside the DB, backup once per process, no pruning). A database entry is used only when
+  `P6MCP_TOOL_PROFILE`, `P6MCP_ALLOW_WRITES`...). P6_DB_PATH uses the standard folders like any database
+  (4.0); the 2.x edit log beside the database (`LEGACY_LOG`, p6_mcp_logs) is still read (`legacy_log_dir`) in 4.0. A database entry is used only when
   `confirmed` (set by `confirm_database` after Test connection). Secrets are refused in the file. `DB_KINDS` stays
   `("sqlite",)`: SQL Server / Oracle databases are the data source `pmdb` (below), not `databases` entries.
 - `p6mcp/credentials.py`: Windows Credential Manager via keyring (service `P6MCP`, `P6MCP_SECRET_SERVICE`
@@ -92,6 +94,12 @@ stay outside this repository.
   `call_tool`: an unregistered removed name raises ToolError in the user's language; local `mcp` and the remote
   server); `skills.removed_note` reports a skill that names a removed tool (check_skill strict, house_problems).
   Tests: `tests/test_api_bridge.py`.
+- `p6mcp/data/since.json` (plan 4.0, 7.3; packaged): {schema, next, last_tag, tools {tool: {since, args {arg:
+  version}}}}, the first release tag that had each current tool and argument (`confirm` left out), written by
+  `tools/gen_since.py` from the `v*` tags (`git fetch --tags`; `--next` = the version being developed, what no tag has
+  gets it; `--check`). `tests/test_since.py` checks it lists exactly the registered tools and their parameters (no tags
+  needed). The skill shop reads it to refuse a skill whose calls need more than its `min_app_version`. A new tool or
+  argument: run `python tools/gen_since.py`.
 - `p6mcp/remote/` (3.2, plan in `MCP_P6\REMOTE_ACCESS_PLAN.md`, outside this repo): remote access for claude.ai and
   ChatGPT. `server.py` = `p6mcp-server --remote` (127.0.0.1 only, own MCPServer built from `server.REGISTERED`
   with `policy.remote_listed`, OAuth resource-server settings for `https://<remote_public_host>/mcp`,
@@ -293,6 +301,9 @@ stay outside this repository.
   `p6mcp-server.exe` beside the running exe, else `python.exe -m p6mcp`. Registration writes stdio entries;
   HTTP entries come with the HTTP host (milestone 4); `clients.snippet()` gives stdio, HTTP and VS Code text.
   CLI for the installer: `p6mcp-server clients list|register|unregister|snippet` (`--detected`).
+- 4.0 notice (plan B8): `SettingsWindow.v4_notice` (settings_ui.json lacks `notice_4_0`, `window.V4_NOTICE_KEY`)
+  is set on the first 4.0 start and saved as seen at once; `_banner` shows `app.v4` at the lowest priority with
+  the button `app.v4.open` (`open_v4_notes`: the v4.0.0 release page, `V4_NOTES_URL`).
 - Settings `ClientsPage` (`clients_page.py`): scan at every launch (thread pool), Register / Repair / Remove /
   remove a v2 entry / Do not offer again (`clients_ignored`, saved with Save), snippets. The window banner
   offers new clients and flags entries to repair (after the no-database warning).
@@ -459,8 +470,8 @@ stay outside this repository.
   for old callers); every skill is an entry of `custom_skills` ({name, title, description, args, template, files
   [{path, text}], enabled, source {shop, version, sha256, content_sha}}): shop skills (the core set included) and
   the user's own. `all_skills(cfg)`: while `pending_core(cfg)` (config `core_skills_installed` false, also without
-  a config file) the bundled core set first (`bundled_core`: minus `skills_disabled` and the names the config
-  holds, by name or source.shop), then the config's skills that are on. `content_sha` (title, description, args,
+  a config file) the bundled core set first (`bundled_core`: minus the names the config holds, by name or
+  source.shop), then the config's skills that are on. `content_sha` (title, description, args,
   template, files; not the name) / `edited` (a shop skill whose content changed; no content_sha = edited, never
   replaced automatically); `put_skill` keeps `source` on an edit (1.8 dropped it). `house_problems(skill,
   params)`: SKILL.md (our comments and the frontmatter fences left out) and every reference file ASCII, without
@@ -473,17 +484,14 @@ stay outside this repository.
   tool in a stored skill is never offered (`missing_tools`); before 1.8 it crashed the server at startup.
   `skill_md` writes SKILL.md (frontmatter name = folder `p6-<name>` + description only, `MARKER`, then a
   `<!-- p6mcp files: [...] -->` list of the reference files it wrote); `prompt_text` = the MCP prompt with the
-  reference files inline. Config schema 2 (`_migrate_1_to_2`: custom_commands -> custom_skills,
-  commands_disabled -> skills_disabled); schema 3 (`_migrate_2_to_3`: `core_skills_installed` false; the install
-  needs the network, so `core_skills.run_first_start` does it at the start of the Settings app, before
-  `convert_legacy_commands`). Clients: `Adapter.skills_dir()` (Claude Code, Cursor and VS Code
+  reference files inline. `core_skills_installed` false: the install needs the network, so
+  `core_skills.run_first_start` does it at the start of the Settings app. Clients: `Adapter.skills_dir()` (Claude Code, Cursor and VS Code
   share `~/.claude/skills`: Cursor and VS Code read it, writing their own folders too would show duplicates;
   Codex, Zed, Gemini CLI and Devin share `~/.agents/skills` (Cursor and VS Code read it too: with both folders
   filled they may list a skill twice); Cline `~/.cline/skills`; Claude Desktop / LM Studio / Continue none), `install_skills` / `skills_state` /
-  `remove_skills` (ours = a `p6-*` folder whose SKILL.md has the marker; only the listed files are deleted),
-  `legacy_commands_dir()` + `remove_legacy_commands` for the 1.4 to 1.7 command files (`COMMAND_MARKER`),
-  `clients.convert_legacy_commands()` run at every start of the Settings app; CLI `clients skills
-  install|remove` (`commands` alias; the uninstaller runs `clients skills remove --detected`).
+  `remove_skills` (ours = a `p6-*` folder whose SKILL.md has the marker; only the listed files are deleted);
+  CLI `clients skills install|remove` (the uninstaller runs `clients skills remove --detected`). 4.0 dropped the
+  1.4 to 1.7 command file conversion and the `commands` CLI alias.
 - `p6mcp/core_skills.py` (no Qt): the core set. Bundle `p6mcp/data/core_skills/<name>.json` (the catalog's
   p6mcp.json bytes; `.gitattributes` -text) + `core.json` {schema, catalog, commit, skills [{name, version,
   sha256}]} (lru cached, `clear_cache`), written by `tools/bundle_core_skills.py <catalog> [--names a,b]` (index
@@ -491,9 +499,8 @@ stay outside this repository.
   and the spec `datas` (both exes). `install(data, opener, index)`: the bundle names + live entries flagged core;
   each from the shop (builtin and newer_app entries skipped; current and unedited = kept; after the first fetch
   error the rest from the copy), else the copy (never an older copy over an unedited shop install); the user's
-  own skill with a core name = conflict, left alone. `first_start`: content_sha backfilled for 1.8 shop skills,
-  the `skills_disabled` names installed off, then emptied and `core_skills_installed` set unless a core skill
-  failed (the next start retries). Shop turned off: nothing read, the copy only. `updates`: unedited shop skills
+  own skill with a core name = conflict, left alone. `first_start`: content_sha backfilled for 1.8 shop skills, then
+  `core_skills_installed` set unless a core skill failed (the next start retries). Shop turned off: nothing read, the copy only. `updates`: unedited shop skills
   with a newer installable shop version. `run_first_start` / `run_updates` read and save config.json (a fresh
   install gets its file there) and `refresh_clients` (folders that already hold P6 skills, one per folder).
   Settings: "Restore core skills..." (`SkillsPage.restore_core`, a `Job`, edits win.data; the Shop page's button
@@ -536,8 +543,7 @@ stay outside this repository.
   setup calls them). A start during a silent setup once locked `pyside6.abi3.dll`; setup aborted and its
   rollback left a mix of old and new files. `can_self_update()`: frozen next to
   `unins000.exe` only (not the portable zip or a source run). `settings_app/updater.py` `Updater`
-  (owned by the tray, passed to `SettingsWindow(updater=)`): with config `auto_update` (default True; an
-  old `update_check: false` turns it off) it checks 1 min after start and every 6 h, downloads, then
+  (owned by the tray, passed to `SettingsWindow(updater=)`): with config `auto_update` (default True) it checks 1 min after start and every 6 h, downloads, then
   installs when no client server runs, else polls every minute (state waiting); the Update button
   (`LogsPage.update_now`) asks to close the clients' servers (`stop_servers`), wait, or cancel. The same
   schedule runs `core_skills.run_updates` (`skills_job`; auto_update and shop_enabled on, core set installed):

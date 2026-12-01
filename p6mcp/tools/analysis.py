@@ -10,11 +10,7 @@ from datetime import datetime
 from typing import Annotated, Any, Optional, get_args
 from p6mcp.messages import _t
 
-try:  # always installed with mcp
-    from pydantic import Field
-except ImportError:  # test stub without pydantic: annotations are never evaluated
-    def Field(*_a, **_k):
-        return None
+from pydantic import Field
 
 from p6mcp.core import state as _state
 from p6mcp.core.constants import REL_TYPES_REV, SUMMARY_TYPES

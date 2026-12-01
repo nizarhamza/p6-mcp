@@ -662,6 +662,7 @@
  "config.json and MCP for Primavera P6 Settings keep the saved choice ({saved}); a restart of the server, or p6_use_database(source=\"saved\"), returns to it": "config.json et les Paramètres de MCP for Primavera P6 gardent le choix enregistré ({saved}) ; un redémarrage du serveur, ou p6_use_database(source=\"saved\"), y revient",
  "config.json is unreadable ({path}): {error}": "config.json est illisible ({path}) : {error}",
  "config.json must hold a JSON object ({path})": "config.json doit contenir un objet JSON ({path})",
+ "config.json was written by MCP for Primavera P6 before 1.9 (schema_version {version}): 4.0 no longer converts it. Open MCP for Primavera P6 Settings and reset it (the old file is kept beside it), then select the database again.": "config.json a été écrit par MCP for Primavera P6 avant 1.9 (schema_version {version}) : la 4.0 ne le convertit plus. Ouvrez les Paramètres de MCP for Primavera P6 et réinitialisez-le (l'ancien fichier est gardé à côté), puis sélectionnez à nouveau la base de données.",
  "config.json was written by a newer MCP for Primavera P6 (schema_version {version}, this version reads {reads}). Update MCP for Primavera P6.": "config.json a été écrit par une version plus récente de MCP for Primavera P6 (schema_version {version}, cette version lit {reads}). Mettez à jour MCP for Primavera P6.",
  "confirm was removed in 4.0: apply a write with dry_run=false and the confirmation_token of its dry run.": "confirm a été supprimé en 4.0 : appliquez une écriture avec dry_run=false et le confirmation_token de son essai à blanc.",
  "conflict: {what}: {why}": "conflit : {what} : {why}",
@@ -878,6 +879,7 @@
  "p6_export_dashboard needs the openpyxl package: run '\"{python}\" -m pip install openpyxl', then restart the server": "p6_export_dashboard a besoin du paquet openpyxl : exécutez '\"{python}\" -m pip install openpyxl', puis redémarrez le serveur",
  "p6_health_check's DCMA checks (project settings, project baseline, remaining durations) run in memory, no snapshot saved: before = P6's last F9 as stored, after = the edited network with the engine's dates (critical path test rerun on it)": "Contrôles DCMA de p6_health_check (paramètres du projet, référence du projet, durées restantes) exécutés en mémoire, sans instantané enregistré : before = le dernier F9 de P6 tel qu'enregistré, after = le réseau modifié avec les dates du moteur (critical path test relancé dessus)",
  "p6_health_check's DCMA checks (project settings, project baseline, remaining durations) run in memory, no snapshot saved: before = the engine on the unchanged network, after = the edited network with the engine's dates (critical path test rerun on it)": "Contrôles DCMA de p6_health_check (paramètres du projet, référence du projet, durées restantes) exécutés en mémoire, sans instantané enregistré : before = le moteur sur le réseau inchangé, after = le réseau modifié avec les dates du moteur (critical path test relancé dessus)",
+ "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...): it runs the check and compares it with that snapshot ('latest', 'previous' or an id).": "p6_health_check_compare a été supprimé en 4.0 : utilisez p6_health_check(project, compare_with=...) : il lance le contrôle et le compare avec cet instantané ('latest', 'previous' ou un identifiant).",
  "page ended after {keep} rows (about {bytes} bytes): select fewer columns, or follow next_offset.": "page arrêtée après {keep} lignes (environ {bytes} octets) : sélectionnez moins de colonnes, ou suivez next_offset.",
  "page ended after {n} rows (about {bytes} bytes with their context): pass next_offset for the next page": "page arrêtée après {n} lignes (environ {bytes} octets avec leur contexte) : passez next_offset pour la page suivante",
  "path is required: the CSV or Excel file to import": "path est obligatoire : le fichier CSV ou Excel à importer",
@@ -1020,6 +1022,7 @@
  "this database has no such table (or no NEXTKEY counter for it): the rows are not imported": "cette base n'a pas cette table (ou pas de compteur NEXTKEY pour elle) : les lignes ne sont pas importées",
  "this server changed the schedule after the F9 (edit log)": "ce serveur a modifié le planning après le F9 (journal des modifications)",
  "this server changed the schedule after the F9 (edit log, last at {at})": "ce serveur a modifié le planning après le F9 (journal des modifications, dernière le {at})",
+ "this skill is made for MCP for Primavera P6 up to {top} (this is {version})": "cette compétence est faite pour MCP for Primavera P6 jusqu'à {top} (celui-ci est {version})",
  "this skill needs MCP for Primavera P6 {needed} or later (this is {version})": "cette compétence demande MCP for Primavera P6 {needed} ou plus récent (celui-ci est en {version})",
  "thresholds must be numbers: {nan}": "thresholds doit contenir des nombres : {nan}",
  "time_limit must be a number of seconds, 0 or more (0 = no limit)": "time_limit doit être un nombre de secondes supérieur ou égal à 0 (0 = aucune limite)",
@@ -1223,6 +1226,7 @@
  "{name}: a list of Activity IDs, or one text with the IDs separated by commas": "{name} : une liste d'Activity IDs, ou un texte avec les IDs séparés par des virgules",
  "{name}: give a .csv or .xlsx file (also .txt, .tsv, .xlsm).": "{name} : donnez un fichier .csv ou .xlsx (aussi .txt, .tsv, .xlsm).",
  "{name}: give at least one Activity ID": "{name} : indiquez au moins un Activity ID",
+ "{name}: no health snapshot {ref!r}; the latest ones of {project}: {ids}": "{name} : aucun instantané de contrôle de qualité {ref!r} ; les derniers de {project} : {ids}",
  "{name}={ref!r}: {project} has {n_snaps} health snapshot(s) of this database; run p6_health_check first (each full run saves one)": "{name}={ref!r} : {project} a {n_snaps} instantané(s) de contrôle de qualité de cette base ; lancez d'abord p6_health_check (chaque exécution complète en enregistre un)",
  "{nodates} activities have no start or finish date: no bar is drawn for them.": "{nodates} activités n'ont pas de date de début ou de fin : aucune barre n'est tracée pour elles.",
  "{n} WBS nodes store another estimate to complete technique than the project: EAC applies the project's at project level.": "{n} nœuds WBS enregistrent une autre méthode de reste à faire que le projet : EAC applique celle du projet au niveau du projet.",
@@ -1334,8 +1338,5 @@
  "{where}: the project has no project WBS node": "{where} : le projet n'a pas de nœud WBS de projet",
  "{where}: unknown keys {bad}; keys: {keys}": "{where} : clés inconnues {bad} ; clés : {keys}",
  "{why} Nothing was switched.": "{why} Rien n'a été basculé.",
- "{why}. Fix the list in MCP for Primavera P6 Settings (Database).": "{why}. Corrigez la liste dans les Paramètres de MCP for Primavera P6 (Base de données).",
- "{name}: no health snapshot {ref!r}; the latest ones of {project}: {ids}": "{name} : aucun instantané de contrôle de qualité {ref!r} ; les derniers de {project} : {ids}",
- "p6_health_check_compare was removed in 4.0: use p6_health_check(project, compare_with=...): it runs the check and compares it with that snapshot ('latest', 'previous' or an id).": "p6_health_check_compare a été supprimé en 4.0 : utilisez p6_health_check(project, compare_with=...) : il lance le contrôle et le compare avec cet instantané ('latest', 'previous' ou un identifiant).",
- "this skill is made for MCP for Primavera P6 up to {top} (this is {version})": "cette compétence est faite pour MCP for Primavera P6 jusqu'à {top} (celui-ci est {version})"
+ "{why}. Fix the list in MCP for Primavera P6 Settings (Database).": "{why}. Corrigez la liste dans les Paramètres de MCP for Primavera P6 (Base de données)."
 }

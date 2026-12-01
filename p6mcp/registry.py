@@ -15,29 +15,12 @@ import re
 import sqlite3
 from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Sequence, TypedDict, Union, get_args
 
-try:  # mcp >= 2.0
-    from mcp.server.mcpserver import MCPServer as FastMCP
-except ImportError:  # mcp 1.x
-    from mcp.server.fastmcp import FastMCP
-try:  # mcp >= 1.8 (1.x and 2.x)
-    from mcp.types import ToolAnnotations
-except ImportError:  # older mcp or the test stub: tools are registered without hints
-    ToolAnnotations = None
-try:  # the only exception whose text mcp 2.x passes to the client
-    from mcp.server.mcpserver.exceptions import ToolError
-except ImportError:
-    try:
-        from mcp.server.fastmcp.exceptions import ToolError
-    except ImportError:  # test stub: tools are called directly and raise their own errors
-        ToolError = None
-try:  # always installed with mcp
-    from pydantic import ConfigDict, Field
-except ImportError:  # test stub without pydantic: annotations are never evaluated
-    def Field(*_a, **_k):
-        return None
-
-    def ConfigDict(**k):
-        return k
+# mcp 2.x only (4.0, plan B8: the 1.x shims are gone). FastMCP is the 1.x name of MCPServer, kept as the name the
+# modules use; ToolError is the only exception whose text the SDK passes to the client.
+from mcp.server.mcpserver import MCPServer as FastMCP
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import ConfigDict, Field
 
 from p6mcp import __version__ as _pkg_version
 from p6mcp import config as _config
@@ -176,7 +159,7 @@ assert set(ACT_HOURS) <= set(ACT_FIELDS)
 INSTRUCTIONS = _instructions.build(_state.STARTUP.raw)
 
 SERVER_VERSION = _pkg_version  # reported to clients as serverInfo.version where the SDK supports it
-_version_kw = {"version": SERVER_VERSION} if "version" in inspect.signature(FastMCP.__init__).parameters else {}
+_version_kw = {"version": SERVER_VERSION}  # serverInfo.version
 
 
 def refuse_removed(server) -> None:
@@ -184,7 +167,7 @@ def refuse_removed(server) -> None:
     replacement, in the user's language, instead of the SDK's bare 'Unknown tool' (for one release). The removed
     names are never listed."""
     manager = getattr(server, "_tool_manager", None)
-    if manager is None or not hasattr(manager, "call_tool") or ToolError is None:
+    if manager is None or not hasattr(manager, "call_tool"):
         return
     call_tool = manager.call_tool
 
@@ -196,7 +179,7 @@ def refuse_removed(server) -> None:
     manager.call_tool = call
 
 
-mcp = FastMCP("primavera-p6", instructions=INSTRUCTIONS, **_version_kw)  # keywords: positional order differs in 1.x and 2.x
+mcp = FastMCP("primavera-p6", instructions=INSTRUCTIONS, **_version_kw)
 refuse_removed(mcp)
 
 
@@ -495,11 +478,8 @@ def _iso_ts(obj: Any) -> Any:
 
 
 def _sdk_tool_kw(server) -> dict:
-    """structured_output=False where the SDK has it (1.10+): results are text, never also structuredContent."""
-    try:
-        return {"structured_output": False} if "structured_output" in inspect.signature(server.tool).parameters else {}
-    except (TypeError, ValueError):
-        return {}
+    """structured_output=False: results are text, never also structuredContent."""
+    return {"structured_output": False}
 
 
 def _tool(annotations: Mapping[str, bool]):
@@ -550,15 +530,11 @@ def _tool(annotations: Mapping[str, bool]):
             try:
                 return _wire(gated(*a, **k))
             except Exception as e:
-                if ToolError is None or isinstance(e, ToolError):
+                if isinstance(e, ToolError):
                     raise
                 msg = str(e) if isinstance(e, (ValueError, RuntimeError)) else f"{type(e).__name__}: {e}"
                 raise ToolError(msg) from e
-        kw = _sdk_tool_kw(mcp)
-        if ToolAnnotations is None:
-            mcp.tool(**kw)(reg)
-        else:
-            mcp.tool(annotations=ToolAnnotations.model_validate(hints), **kw)(reg)
+        mcp.tool(annotations=ToolAnnotations.model_validate(hints), **_sdk_tool_kw(mcp))(reg)
         _slim_schema(mcp, name)
         return fn
     return deco
@@ -591,9 +567,7 @@ def _register_prompts() -> None:
         fn.__name__ = cmd.name.replace("-", "_")
         fn.__doc__ = cmd.description
         PROMPTS[cmd.name] = fn
-        if hasattr(mcp, "prompt"):
-            kw = {"title": cmd.title} if "title" in inspect.signature(mcp.prompt).parameters else {}
-            mcp.prompt(name=cmd.name, description=cmd.description, **kw)(fn)
+        mcp.prompt(name=cmd.name, description=cmd.description, title=cmd.title)(fn)
 
 
 HcCheck = Literal[tuple(list(get_args(DcmaCheck)) + ["key_dates"])]  # drill-down names: the DCMA 14 + information checks

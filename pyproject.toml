@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp[cli]>=1.8,<3",
+    "mcp[cli]>=2.3,<3",
     "keyring>=25",
     "openpyxl>=3.1,<3.2",  # the fast style path of core/dashboard.py (_xl_style) is tested on 3.1.x
 ]
@@ -33,7 +33,7 @@ version = { attr = "p6mcp.__version__" }
 include = ["p6mcp*"]
 
 [tool.setuptools.package-data]
-p6mcp = ["locales/*.json", "locales/tools/*.json", "data/core_skills/*.json", "remote/worker.js"]
+p6mcp = ["locales/*.json", "locales/tools/*.json", "data/core_skills/*.json", "data/since.json", "remote/worker.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

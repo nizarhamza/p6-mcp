@@ -101,8 +101,9 @@ def test_offered_follows_the_tool_settings():
         want = [s.name for s in bundled if skills.available(s, profile, writes)]
         assert [s.name for s in skills.offered(profile, writes)] == want
     first = bundled[0].name
+    # 4.0: skills_disabled is no longer read, a leftover key leaves no bundled skill out
     pending = {"skills_disabled": [first], "custom_skills": [dict(item("mine", "p6_lookahead"))]}
-    assert [s.name for s in skills.offered("full", True, pending)] == [s.name for s in bundled[1:]] + ["mine"]
+    assert [s.name for s in skills.offered("full", True, pending)] == [s.name for s in bundled] + ["mine"]
     held = {"custom_skills": [dict(item(first, "p6_lookahead"))]}  # a skill of the config with a core name
     assert [s.name for s in skills.all_skills(held)].count(first) == 1 and skills.all_skills(held)[-1].custom
     done = dict(pending, core_skills_installed=True)
@@ -151,13 +152,13 @@ def test_skill_md_format():
     assert prompt.index("Reference file reference/checklist.md:\n\n- item p6_lookahead") < prompt.index(skills.RULES)
 
 
-@pytest.mark.parametrize("cid,folder,legacy", [
-    ("claude_code", SHARED, ("User", ".claude", "commands")),
-    ("cursor", SHARED, ("User", ".cursor", "commands")),
-    ("vscode", SHARED, ("Roaming", "Code", "User", "prompts")),
-    ("cline", ("User", ".cline", "skills"), ("User", "Documents", "Cline", "Workflows")),
+@pytest.mark.parametrize("cid,folder", [
+    ("claude_code", SHARED),
+    ("cursor", SHARED),
+    ("vscode", SHARED),
+    ("cline", ("User", ".cline", "skills")),
 ])
-def test_install_update_and_remove_skills(home, cid, folder, legacy):
+def test_install_update_and_remove_skills(home, cid, folder):
     ad = clients.get(cid)
     d = home.joinpath(*folder)
     assert ad.skills_dir() == str(d) and ad.skills_state() == clients.SKILLS_NONE
@@ -166,15 +167,10 @@ def test_install_update_and_remove_skills(home, cid, folder, legacy):
     (mine / "SKILL.md").write_text("---\nname: p6-float-check\n---\nmy own", encoding="utf-8")
     other = d / "notes"
     other.mkdir()
-    old = home.joinpath(*legacy)  # command files of P6 MCP 1.7
-    old.mkdir(parents=True)
-    (old / "p6-delay-check.md").write_text(skills.COMMAND_MARKER + "\nold", encoding="utf-8")
-    (old / "p6-mine.md").write_text("my command", encoding="utf-8")
-    assert ad.legacy_commands() == ["p6-delay-check.md"]
 
     res = ad.install_skills("full", True)
     assert res["skipped"] == [mine.name] and len(res["written"]) == len(NAMES) - 1 and res["folder"] == str(d)
-    assert res["legacy_removed"] == ["p6-delay-check.md"] and os.listdir(old) == ["p6-mine.md"]
+    assert "legacy_removed" not in res  # 4.0: the 1.4 to 1.7 command files are no longer touched
     assert (mine / "SKILL.md").read_text(encoding="utf-8").endswith("my own") and other.exists()
     md = d / "p6-weekly-check" / "SKILL.md"
     assert md.read_text(encoding="utf-8") == skills.skill_md(skills.from_config(MINE[0]))
@@ -219,7 +215,8 @@ def test_reference_files_follow_the_skill(home):
 @pytest.mark.parametrize("cid", ["claude_desktop", "lmstudio", "continue"])
 def test_clients_without_skills_folder(home, cid):
     ad = clients.get(cid)
-    assert ad.skills_state() == clients.SKILLS_UNSUPPORTED and ad.legacy_commands() == []
+    assert ad.skills_state() == clients.SKILLS_UNSUPPORTED
+    assert not hasattr(ad, "legacy_commands")
     with pytest.raises(ValueError):
         ad.install_skills("full", True)
     assert ad.prompts_native is (cid == "claude_desktop")
@@ -241,27 +238,12 @@ def test_agents_skills_folder_is_shared(home):
     ids = ("codex", "zed", "gemini", "devin")
     folder = str(home.joinpath(*AGENTS))
     assert {clients.get(i).skills_dir() for i in ids} == {folder}
-    assert all(clients.get(i).legacy_commands_dir() is None for i in ids)
     res = clients.get("codex").install_skills("full", True)
     assert sorted(res["written"]) == sorted(FOLDERS) and res["folder"] == folder
     st = {s.client: s.skills for s in clients.scan()}
     assert {st[i] for i in ids} == {clients.SKILLS_INSTALLED} and not home.joinpath(*SHARED).exists()
     assert sorted(os.listdir(folder)) == sorted(FOLDERS)
     assert cli(["skills", "remove", "--detected"]) == 0 and os.listdir(folder) == []
-
-
-def test_convert_legacy_commands(home):
-    old = home / "User" / ".claude" / "commands"
-    old.mkdir(parents=True)
-    (old / "p6-weekly-check.md").write_text(skills.COMMAND_MARKER, encoding="utf-8")
-    cline_old = home / "User" / "Documents" / "Cline" / "Workflows"
-    cline_old.mkdir(parents=True)
-    (cline_old / "p6-delay-check.md").write_text(skills.COMMAND_MARKER, encoding="utf-8")
-    done = {d["client"]: d for d in clients.convert_legacy_commands()}
-    assert set(done) == {"claude_code", "cline"} and sorted(done["claude_code"]["written"]) == sorted(FOLDERS)
-    assert sorted(os.listdir(home / "User" / ".cline" / "skills")) == sorted(FOLDERS)
-    assert os.listdir(old) == [] and os.listdir(cline_old) == []
-    assert clients.convert_legacy_commands() == []  # once converted, nothing to do
 
 
 def test_claude_code_registration_keeps_the_rest(home):
@@ -288,7 +270,10 @@ def test_cli_skills(home, capsys):
     assert cli(["skills", "install", "--detected"]) == 0
     assert f"cursor: {len(NAMES)} written" in capsys.readouterr().out
     assert cli(["skills", "install", "claude_desktop"]) == 1
-    assert cli(["commands", "remove", "cursor"]) == 0  # the name of P6 MCP 1.4 to 1.7 still works
+    with pytest.raises(SystemExit):  # 4.0: the "commands" alias of P6 MCP 1.4 to 1.7 is gone
+        cli(["commands", "remove", "cursor"])
+    capsys.readouterr()
+    assert cli(["skills", "remove", "cursor"]) == 0
     assert f"cursor: {len(NAMES)} removed" in capsys.readouterr().out
 
 

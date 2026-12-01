@@ -241,9 +241,6 @@ def check_skill(item, others: tuple[str, ...] = (), strict: bool = False) -> lis
 def check_config(cfg: dict) -> list[str]:
     """Shape errors of the skill keys of a config dict (used by config.validate)."""
     errs = []
-    off = cfg.get("skills_disabled", [])
-    if not isinstance(off, list) or not all(isinstance(x, str) for x in off):
-        errs.append("skills_disabled must be a list of skill names")
     items = cfg.get("custom_skills", [])
     if not isinstance(items, list):
         return errs + ["custom_skills must be a list"]
@@ -275,11 +272,11 @@ def pending_core(cfg: Optional[dict]) -> bool:
 
 
 def bundled_core(cfg: Optional[dict]) -> list[Skill]:
-    """While pending_core: the core skills bundled with the app, without the names turned off in skills_disabled
-    (built-in skills of 1.8) and the ones the config already holds (by name or as a shop skill)."""
+    """While pending_core: the core skills bundled with the app, without the ones the config already holds (by name
+    or as a shop skill)."""
     from p6mcp import core_skills
     cfg = cfg or {}
-    taken = set(cfg.get("skills_disabled") or [])
+    taken: set = set()
     for it in cfg.get("custom_skills") or []:
         taken |= {it.get("name"), (it.get("source") or {}).get("shop")}
     return [s for s in core_skills.bundled_skills() if s.name not in taken]
@@ -407,7 +404,6 @@ def prompt_text(skill: Skill, values: dict) -> str:
 MARKER = "<!-- p6mcp skill: written by P6 MCP Settings, overwritten on the next install -->"
 FILES_RE = re.compile(r"<!-- p6mcp files: (\[.*?\]) -->")  # the reference files we wrote beside SKILL.md
 # P6 command files of P6 MCP 1.4 to 1.7 (p6-<name>.md, .prompt.md), replaced by the skill folders
-COMMAND_MARKER = "<!-- p6mcp command: written by P6 MCP Settings, overwritten on the next install -->"
 
 
 def folder_name(skill: Skill) -> str:

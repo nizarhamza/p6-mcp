@@ -1,0 +1,759 @@
+{
+ "last_tag": "3.8.0",
+ "next": "4.0.0",
+ "schema": 1,
+ "tools": {
+  "p6_add_activities": {
+   "args": {
+    "items": "3.6.0",
+    "project": "3.6.0"
+   },
+   "since": "3.6.0"
+  },
+  "p6_add_relationships": {
+   "args": {
+    "items": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_backup_database": {
+   "args": {},
+   "since": "1.0.0"
+  },
+  "p6_calendar_check": {
+   "args": {
+    "from_year": "3.4.0",
+    "kinds": "3.4.0",
+    "limit": "3.4.0",
+    "offset": "3.4.0",
+    "project": "3.4.0",
+    "to_year": "3.4.0"
+   },
+   "since": "3.4.0"
+  },
+  "p6_compare_projects": {
+   "args": {
+    "baseline_dates": "3.8.0",
+    "dates": "1.0.0",
+    "detail": "3.8.0",
+    "explain": "3.4.0",
+    "fields": "3.8.0",
+    "limit": "1.0.0",
+    "min_variance_days": "1.0.0",
+    "offset": "1.0.0",
+    "other": "1.0.0",
+    "project": "1.0.0",
+    "section": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_cpm_validate": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_create_eps": {
+   "args": {
+    "eps_id": "1.0.0",
+    "eps_name": "1.0.0",
+    "parent_eps": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_critical_path": {
+   "args": {
+    "detail": "3.4.0",
+    "explain": "4.0.0",
+    "fields": "1.0.0",
+    "float_threshold_days": "1.0.0",
+    "include_completed": "1.0.0",
+    "limit": "1.0.0",
+    "min_float_days": "1.9.0",
+    "mode": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_dangling": {
+   "args": {
+    "detail": "3.8.0",
+    "fields": "3.8.0",
+    "kind": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_delete_activity": {
+   "args": {
+    "force": "1.0.0",
+    "project": "1.0.0",
+    "task_code": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_delete_project": {
+   "args": {
+    "allow_templates": "1.0.0",
+    "delete_empty_eps": "1.0.0",
+    "include_baselines": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_delete_relationships": {
+   "args": {
+    "ids": "1.0.0",
+    "pairs": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_diagnose": {
+   "args": {},
+   "since": "1.0.0"
+  },
+  "p6_driving_path": {
+   "args": {
+    "activity": "3.8.0",
+    "detail": "3.8.0",
+    "explain": "4.0.0",
+    "fields": "3.8.0",
+    "include_completed": "1.0.0",
+    "limit": "1.0.0",
+    "max_depth": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "target": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_edit_log": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "since": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_eppm_discard": {
+   "args": {
+    "changes": "3.1.0"
+   },
+   "since": "3.1.0"
+  },
+  "p6_eppm_projects": {
+   "args": {
+    "limit": "3.0.0",
+    "offset": "3.0.0",
+    "search": "3.0.0"
+   },
+   "since": "3.0.0"
+  },
+  "p6_eppm_pull": {
+   "args": {
+    "discard_pending": "3.0.0",
+    "include_baseline": "3.0.0",
+    "projects": "3.0.0",
+    "route": "3.0.0"
+   },
+   "since": "3.0.0"
+  },
+  "p6_eppm_push": {
+   "args": {
+    "new_data_date": "3.4.0",
+    "pull_after": "3.4.0",
+    "schedule": "3.4.0"
+   },
+   "since": "3.0.0"
+  },
+  "p6_eppm_schedule": {
+   "args": {
+    "new_data_date": "3.0.0",
+    "projects": "3.0.0",
+    "pull_after": "3.0.0"
+   },
+   "since": "3.0.0"
+  },
+  "p6_eppm_status": {
+   "args": {
+    "check_server": "3.0.0"
+   },
+   "since": "3.0.0"
+  },
+  "p6_export_dashboard": {
+   "args": {
+    "baseline": "1.6.0",
+    "baseline_dates": "1.6.0",
+    "colors": "1.6.0",
+    "company": "1.6.0",
+    "milestones": "1.6.0",
+    "near_critical_days": "1.6.0",
+    "overwrite": "1.6.0",
+    "path": "1.6.0",
+    "period": "1.6.0",
+    "prepared_by": "1.6.0",
+    "project": "1.6.0",
+    "revision": "1.6.0",
+    "trend": "3.5.0"
+   },
+   "since": "1.6.0"
+  },
+  "p6_export_lookahead": {
+   "args": {
+    "code_type": "3.4.0",
+    "code_value": "3.4.0",
+    "critical_only": "3.4.0",
+    "from_date": "3.4.0",
+    "grid": "3.4.0",
+    "include_child_codes": "3.4.0",
+    "include_completed": "3.4.0",
+    "include_in_progress": "3.4.0",
+    "overwrite": "3.4.0",
+    "path": "3.4.0",
+    "project": "3.4.0",
+    "wbs_name_contains": "3.4.0",
+    "weeks": "3.4.0"
+   },
+   "since": "3.4.0"
+  },
+  "p6_export_xer": {
+   "args": {
+    "overwrite": "1.0.0",
+    "path": "1.0.0",
+    "project": "1.0.0",
+    "tables": "1.0.0",
+    "xer_version": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_float_analysis": {
+   "args": {
+    "code_type": "1.0.0",
+    "code_value": "1.0.0",
+    "edges_days": "1.0.0",
+    "include_child_codes": "1.0.0",
+    "include_milestones": "1.0.0",
+    "limit": "3.8.0",
+    "offset": "3.8.0",
+    "project": "1.0.0",
+    "sample_size": "1.0.0",
+    "wbs_name_contains": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_float_origin": {
+   "args": {
+    "detail": "3.8.0",
+    "explain": "4.0.0",
+    "fields": "3.8.0",
+    "limit": "1.0.0",
+    "max_depth": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "task_code": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_float_paths": {
+   "args": {
+    "detail": "3.4.0",
+    "fields": "1.0.0",
+    "include_completed": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "path": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_get_activity": {
+   "args": {
+    "detail": "3.4.0",
+    "explain": "4.0.0",
+    "project": "1.0.0",
+    "task_code": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_get_relationships": {
+   "args": {
+    "detail": "3.8.0",
+    "direction": "1.0.0",
+    "explain": "4.0.0",
+    "fields": "3.8.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "task_code": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_group_summary": {
+   "args": {
+    "by": "1.0.0",
+    "code_level": "1.0.0",
+    "code_type": "1.0.0",
+    "include_completed": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "wbs_level": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_health_check": {
+   "args": {
+    "baseline": "1.0.0",
+    "baseline_dates": "1.0.0",
+    "check": "1.0.0",
+    "compare_with": "3.8.0",
+    "duration_basis": "1.0.0",
+    "explain": "3.8.0",
+    "high_float_days": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "save_snapshot": "1.0.0",
+    "thresholds": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_health_check_compare": {
+   "args": {
+    "after": "1.0.0",
+    "before": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_import_progress": {
+   "args": {
+    "allow_after_data_date": "3.8.0",
+    "date_order": "3.8.0",
+    "mapping": "3.8.0",
+    "path": "3.8.0",
+    "project": "3.8.0",
+    "sheet": "3.8.0"
+   },
+   "since": "3.8.0"
+  },
+  "p6_import_xer": {
+   "args": {
+    "allow_older_data_date": "1.0.0",
+    "baseline_type": "1.0.0",
+    "create_eps": "1.0.0",
+    "eps": "1.0.0",
+    "import_schedule_options": "1.0.0",
+    "mode": "1.0.0",
+    "new_short_name": "1.0.0",
+    "path": "1.0.0",
+    "project": "1.0.0",
+    "remove_missing": "1.0.0",
+    "set_as_project_baseline": "1.0.0",
+    "xer_project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_inspect_xer": {
+   "args": {
+    "db_preview": "1.0.0",
+    "path": "1.0.0",
+    "xer_project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_list_backups": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_list_calendars": {
+   "args": {
+    "from_date": "1.0.0",
+    "include_exceptions": "1.0.0",
+    "limit": "1.0.0",
+    "name_contains": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "to_date": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_list_eps": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "order": "1.9.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_list_expenses": {
+   "args": {
+    "category": "3.8.0",
+    "limit": "3.8.0",
+    "offset": "3.8.0",
+    "project": "3.8.0",
+    "task_code": "3.8.0"
+   },
+   "since": "3.8.0"
+  },
+  "p6_list_projects": {
+   "args": {
+    "eps": "1.9.0",
+    "exclude_templates": "1.9.0",
+    "include_baselines": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "order": "1.9.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_list_udfs": {
+   "args": {
+    "limit": "1.2.0",
+    "name_contains": "1.2.0",
+    "offset": "1.2.0",
+    "project": "1.2.0",
+    "table": "1.2.0"
+   },
+   "since": "1.2.0"
+  },
+  "p6_list_wbs": {
+   "args": {
+    "baseline": "1.9.0",
+    "limit": "1.0.0",
+    "max_depth": "1.0.0",
+    "offset": "1.0.0",
+    "parent": "1.0.0",
+    "project": "1.0.0",
+    "rollups": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_lookahead": {
+   "args": {
+    "code_type": "1.0.0",
+    "code_value": "1.0.0",
+    "critical_only": "1.9.0",
+    "days": "1.0.0",
+    "detail": "3.4.0",
+    "fields": "1.0.0",
+    "from_date": "1.0.0",
+    "include_child_codes": "1.0.0",
+    "include_completed": "1.0.0",
+    "include_in_progress": "1.0.0",
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "wbs_name_contains": "1.0.0",
+    "weeks": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_milestones": {
+   "args": {
+    "baseline": "1.9.0",
+    "baseline_dates": "1.9.0",
+    "codes": "2.0.0",
+    "detail": "3.4.0",
+    "fields": "3.8.0",
+    "limit": "1.9.0",
+    "offset": "1.9.0",
+    "open_only": "1.9.0",
+    "order": "1.9.0",
+    "project": "1.9.0"
+   },
+   "since": "1.9.0"
+  },
+  "p6_move_activities": {
+   "args": {
+    "items": "3.6.0",
+    "project": "3.6.0"
+   },
+   "since": "3.6.0"
+  },
+  "p6_out_of_sequence": {
+   "args": {
+    "limit": "3.8.0",
+    "offset": "3.8.0",
+    "project": "3.8.0"
+   },
+   "since": "3.8.0"
+  },
+  "p6_pmdb_refresh": {
+   "args": {},
+   "since": "3.6.0"
+  },
+  "p6_portfolio": {
+   "args": {
+    "dcma": "3.8.0",
+    "eps": "3.8.0",
+    "fields": "3.8.0",
+    "limit": "3.8.0",
+    "offset": "3.8.0",
+    "projects": "3.8.0",
+    "sort": "3.8.0"
+   },
+   "since": "3.8.0"
+  },
+  "p6_progress_check": {
+   "args": {
+    "limit": "3.8.0",
+    "offset": "3.8.0",
+    "project": "1.0.0",
+    "sample_size": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_progress_curve": {
+   "args": {
+    "baseline": "1.0.0",
+    "from_date": "1.0.0",
+    "measure": "1.0.0",
+    "period": "1.0.0",
+    "project": "1.0.0",
+    "resource": "1.0.0",
+    "to_date": "1.0.0",
+    "updates": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_project_summary": {
+   "args": {
+    "baseline": "1.0.0",
+    "explain": "4.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_query_activities": {
+   "args": {
+    "code_prefix": "1.0.0",
+    "code_type": "1.0.0",
+    "code_value": "1.0.0",
+    "detail": "3.4.0",
+    "fields": "1.0.0",
+    "finish_before": "1.0.0",
+    "include_child_codes": "1.0.0",
+    "limit": "1.0.0",
+    "max_total_float_days": "1.0.0",
+    "name_contains": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "start_after": "1.0.0",
+    "status": "1.0.0",
+    "udf_filter": "1.2.0",
+    "udfs": "1.2.0",
+    "wbs_name_contains": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_redundant_links": {
+   "args": {
+    "categories": "1.0.0",
+    "detail": "3.8.0",
+    "fields": "3.8.0",
+    "limit": "1.0.0",
+    "name_pattern": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_resource_loading": {
+   "args": {
+    "from_date": "3.5.0",
+    "limit": "3.5.0",
+    "offset": "3.5.0",
+    "period": "3.5.0",
+    "project": "3.5.0",
+    "resource": "3.5.0",
+    "role": "3.5.0",
+    "to_date": "3.5.0"
+   },
+   "since": "3.5.0"
+  },
+  "p6_resource_summary": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "project": "1.0.0",
+    "resource": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_restore_backup": {
+   "args": {
+    "name": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_schedule_options": {
+   "args": {
+    "project": "1.0.0",
+    "xer_path": "1.0.0",
+    "xer_project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_schedule_risk": {
+   "args": {
+    "correlations": "3.6.0",
+    "default_range": "2.0.0",
+    "explain": "3.8.0",
+    "iterations": "2.0.0",
+    "limit": "2.0.0",
+    "milestones": "2.0.0",
+    "offset": "2.0.0",
+    "project": "2.0.0",
+    "ranges": "2.0.0",
+    "risks": "3.6.0",
+    "seed": "2.0.0",
+    "time_limit": "3.8.0",
+    "udf_most_likely": "2.0.0",
+    "udf_optimistic": "2.0.0",
+    "udf_pessimistic": "2.0.0",
+    "use_p6_risks": "3.6.0",
+    "workers": "3.6.0"
+   },
+   "since": "2.0.0"
+  },
+  "p6_schedule_whatif": {
+   "args": {
+    "compare_to": "1.0.0",
+    "dcma": "2.2.0",
+    "edits": "1.0.0",
+    "explain": "3.8.0",
+    "limit": "1.0.0",
+    "max_cut_pct": "2.2.0",
+    "milestones": "1.0.0",
+    "near_critical_days": "2.2.0",
+    "offset": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_set_schedule_options": {
+   "args": {
+    "check_options": "1.0.0",
+    "from_xer": "1.0.0",
+    "key_activity": "1.0.0",
+    "level_priority_list": "1.0.0",
+    "options": "1.0.0",
+    "project": "1.0.0",
+    "xer_project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_shop_get": {
+   "args": {
+    "name": "1.8.0"
+   },
+   "since": "1.8.0"
+  },
+  "p6_shop_install": {
+   "args": {
+    "install_as": "1.8.0",
+    "name": "1.8.0"
+   },
+   "since": "1.8.0"
+  },
+  "p6_shop_search": {
+   "args": {
+    "limit": "1.8.0",
+    "offset": "1.8.0",
+    "query": "1.8.0"
+   },
+   "since": "1.8.0"
+  },
+  "p6_sql_select": {
+   "args": {
+    "limit": "1.0.0",
+    "offset": "1.0.0",
+    "sql": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_trend": {
+   "args": {
+    "baseline": "3.5.0",
+    "codes": "3.5.0",
+    "dcma": "3.5.0",
+    "eps": "3.5.0",
+    "limit": "3.5.0",
+    "milestones": "3.5.0",
+    "near_critical_days": "3.5.0",
+    "offset": "3.5.0",
+    "projects": "3.5.0"
+   },
+   "since": "3.5.0"
+  },
+  "p6_update_activities": {
+   "args": {
+    "items": "3.1.0",
+    "project": "3.1.0"
+   },
+   "since": "3.1.0"
+  },
+  "p6_update_activity_codes": {
+   "args": {
+    "items": "3.6.0",
+    "project": "3.6.0"
+   },
+   "since": "3.6.0"
+  },
+  "p6_update_assignments": {
+   "args": {
+    "items": "1.1.0",
+    "project": "1.1.0"
+   },
+   "since": "1.1.0"
+  },
+  "p6_update_integrity": {
+   "args": {
+    "detail": "3.8.0",
+    "explain": "3.4.0",
+    "fields": "3.8.0",
+    "flag": "2.0.0",
+    "limit": "2.0.0",
+    "near_critical_days": "2.0.0",
+    "offset": "2.0.0",
+    "other": "2.0.0",
+    "project": "2.0.0",
+    "sample_size": "2.0.0"
+   },
+   "since": "2.0.0"
+  },
+  "p6_update_relationships": {
+   "args": {
+    "items": "1.0.0",
+    "project": "1.0.0"
+   },
+   "since": "1.0.0"
+  },
+  "p6_update_udfs": {
+   "args": {
+    "items": "1.2.0",
+    "project": "1.2.0"
+   },
+   "since": "1.2.0"
+  },
+  "p6_use_database": {
+   "args": {
+    "profile": "3.6.0",
+    "source": "3.6.0"
+   },
+   "since": "3.6.0"
+  }
+ }
+}
