@@ -44,13 +44,25 @@ release with its replacement in the message.
 - B6: server timestamps in results are ISO with T (`2026-11-30T14:05:00`): edit log `ts`, backup `taken_at`, the
   `at` of `edited_since_last_schedule`, test, copy and pull times. The files keep their stored form; P6's own dates
   in activity rows (data date, early start...) keep P6's form.
+- B5: brief rows by default: the 13 tools with `detail` (`p6_query_activities`, `p6_get_activity`,
+  `p6_get_relationships`, `p6_critical_path`, `p6_float_paths`, `p6_lookahead`, `p6_milestones`, `p6_dangling`,
+  `p6_driving_path`, `p6_float_origin`, `p6_redundant_links`, `p6_compare_projects`, `p6_update_integrity`) leave the
+  null values out of their rows; an absent key means null. `detail="full"` gives the 3.x rows (every key). The server
+  instructions say it once ("Rows leave null values out...") instead of each description.
+- O3: activity lists page 50 rows by default: `p6_get_relationships`, `p6_dangling`, `p6_driving_path`,
+  `p6_float_origin`, `p6_redundant_links`, the `check=` pages of `p6_health_check` and the `flag=` pages of
+  `p6_update_integrity` (were 100).
 
 ### Changed
 
 - Smaller tool list (O1, first part): the published input schemas leave out the null branch of optional parameters
   (`anyOf [X, null]` becomes X, `default: null` goes; optional parameters stay out of `required`, and an explicit null
   is still accepted). With B2 the full tool list (full profile, writes on) is 140,495 bytes of compact JSON instead
-  of 156,895 in 3.8.0. The shorter descriptions come with the brief rows (B5).
+  of 156,895 in 3.8.0.
+- Shorter tool descriptions (O1): the 19 longest read and report descriptions are at most 1,000 bytes each (31,739
+  bytes before, 18,006 after): long lists of self-explanatory row keys and the rules the server instructions give
+  once (paging, brief rows, values of the last F9) left out; arguments, units, signs, definitions and caveats kept.
+  The full tool list is now 127,455 bytes (156,895 in 3.8.0).
 - `p6_export_dashboard` keeps `baseline_dates="planned"` as its default: its cards and bars compare with the
   baseline's planned dates, as P6's own reports do.
 - A skill that names a removed tool (your own skills, shared skills) is reported with the migration note in the skill

@@ -73,7 +73,7 @@ def test_summary_and_compare(p6):
 
 
 def test_lookahead_critical_and_weeks(p6):
-    la = p6.call("p6_lookahead", project="DEMO-A", weeks=3, limit=200)
+    la = p6.call("p6_lookahead", project="DEMO-A", weeks=3, limit=200, detail="full")
     crit = {r["task_code"] for r in rows(p6, "p6_critical_path", project="DEMO-A", limit=200)}
     assert [w["week"] for w in la["weeks"]] == [1, 2, 3] and la["weeks"][0]["from"] == "2026-03-02 08:00:00"
     assert la["counts"]["critical"] == sum(r["critical"] for r in la["rows"])
@@ -81,7 +81,7 @@ def test_lookahead_critical_and_weeks(p6):
         assert r["critical"] == (r["task_code"] in crit)
     a1010 = next(r for r in la["rows"] if r["task_code"] == "A1010")
     assert (a1010["fcst_start"], a1010["fcst_finish"]) == ("2026-02-02 08:00:00", "2026-03-13 17:00:00")
-    assert (a1010["start_week"], a1010["finish_week"]) == (None, 2)
+    assert (a1010.get("start_week"), a1010["finish_week"]) == (None, 2)
     a1020 = next(r for r in la["rows"] if r["task_code"] == "A1020")
     assert (a1020["start_week"], a1020["finish_week"]) == (3, None)
 
@@ -195,7 +195,7 @@ def test_xl_shown_matches_excel_rules(server):
 
 def test_driving_rows_fixed_shape(p6):
     rows = p6.call("p6_driving_path", project="DEMO-A", activity="A1020")["rows"]
-    assert rows[0]["level"] == 0 and rows[0]["successor"] is None and rows[0]["also_drives"] == []
+    assert rows[0]["level"] == 0 and rows[0].get("successor") is None and rows[0]["also_drives"] == []
     assert all(r["successor_name"] for r in rows[1:])
     fo = p6.call("p6_float_origin", project="DEMO-A", task_code="A1020")["rows"]
     assert all(isinstance(r["controlled_by"], list) for r in fo)

@@ -26,8 +26,9 @@ def no_null(row: dict) -> dict:
 
 @pytest.mark.parametrize("tool,kw", LISTS, ids=[t for t, _ in LISTS])
 def test_brief_rows_are_full_rows_without_nulls(demo, tool, kw):
-    full = demo.call(tool, project="DEMO-A", **kw)
-    brief = demo.call(tool, project="DEMO-A", detail="brief", **kw)
+    full = demo.call(tool, project="DEMO-A", detail="full", **kw)
+    brief = demo.call(tool, project="DEMO-A", **kw)  # 4.0: brief by default
+    assert demo.call(tool, project="DEMO-A", detail="brief", **kw) == brief
     assert full["rows"] and any(None in r.values() for r in full["rows"])  # the case is not empty
     assert brief["rows"] == [no_null(r) for r in full["rows"]]
     assert all(None not in r.values() for r in brief["rows"])
@@ -40,8 +41,8 @@ def test_brief_rows_are_full_rows_without_nulls(demo, tool, kw):
 
 def test_brief_with_fields(demo):
     fields = ["task_name", "act_end_date", "cstr_date", "total_float_d"]
-    full = demo.call("p6_query_activities", project="DEMO-A", fields=fields)
-    brief = demo.call("p6_query_activities", project="DEMO-A", fields=fields, detail="brief")
+    full = demo.call("p6_query_activities", project="DEMO-A", fields=fields, detail="full")
+    brief = demo.call("p6_query_activities", project="DEMO-A", fields=fields)
     assert all(list(r) == ["task_code", *fields] for r in full["rows"])
     assert brief["rows"] == [no_null(r) for r in full["rows"]]
     done = {r[0] for r in demo.sql("SELECT task_code FROM TASK WHERE proj_id = 2 AND act_end_date IS NOT NULL")}
@@ -51,8 +52,8 @@ def test_brief_with_fields(demo):
 
 
 def test_get_activity_brief(demo):
-    full = demo.call("p6_get_activity", project="DEMO-A", task_code="A1020")
-    brief = demo.call("p6_get_activity", project="DEMO-A", task_code="A1020", detail="brief")
+    full = demo.call("p6_get_activity", project="DEMO-A", task_code="A1020", detail="full")
+    brief = demo.call("p6_get_activity", project="DEMO-A", task_code="A1020")
     assert full["predecessors"] and full["successors"]
     for key in ("predecessors", "successors"):
         assert {r["direction"] for r in full[key]} == {key[:-1]}

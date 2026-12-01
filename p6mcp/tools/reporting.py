@@ -131,22 +131,16 @@ def p6_lookahead(project: ProjectId, days: Optional[WindowDays] = None, weeks: O
                  include_completed: bool = False, wbs_name_contains: Optional[str] = None,
                  code_type: Optional[str] = None, code_value: Optional[str] = None, include_child_codes: bool = True,
                  critical_only: bool = False, fields: Optional[ActFields] = None, offset: Offset = 0,
-                 limit: Limit = 50, detail: DetailArg = "full") -> dict:
-    """Look-ahead of a project, one page: {total, offset, returned, next_offset, rows, window, weeks,
-    data_date, counts, critical_definition, schedule_state, note}. The window starts at the data date (or from_date; a
-    date alone starts at 00:00), lasts days= (default 14) or weeks= calendar days and is half-open
-    [from, to). Listed: not started activities starting in it, open ones finishing in it, not
-    started ones spanning it (start before, finish after), every in-progress activity
-    (include_in_progress=False keeps those finishing in the window) and, with include_completed=True,
-    completed ones whose actual dates overlap it. Open activities use their remaining dates (early
-    when empty) of the last F9. LOE and WBS summary activities are left out. Each row has window: the
-    categories it meets (in_progress, starting, finishing, spanning, completed), critical (open and
-    critical under the project definition, as p6_critical_path), fcst_start (actual start, else remaining
-    start), fcst_finish (actual finish when completed, else remaining finish) and start_week /
-    finish_week: the week of the window holding that date (1 = the first 7 days from the window start,
-    None outside the window; weeks lists each one's from and to). critical_only=True lists the critical
-    ones only. counts gives the categories and critical over all pages. wbs_name_contains, code_type / code_value / include_child_codes, fields=
-    and detail= as in p6_query_activities. Order: start, finish, Activity ID."""
+                 limit: Limit = 50, detail: DetailArg = "brief") -> dict:
+    """Look-ahead of a project, one page; also window, weeks, data_date, counts (categories and critical, all
+    pages), critical_definition. The window starts at the data date (or from_date; a date alone at 00:00) and lasts
+    days= (default 14) or weeks=, half-open [from, to). Listed: not started activities starting in it or spanning
+    it, open ones finishing in it, every in-progress one (include_in_progress=False keeps those finishing in it)
+    and, with include_completed=True, completed ones whose actual dates overlap it. Open activities use remaining
+    dates (early when empty); LOE and WBS summary left out. Row: window (categories met), critical (open and
+    critical under the project definition), fcst_start / fcst_finish (actual, else remaining), start_week /
+    finish_week (week of the window, 1 = first 7 days; None outside). critical_only=True keeps the critical ones.
+    wbs_name_contains and code filters as in p6_query_activities. Order: start, finish, Activity ID."""
     if days is not None and weeks is not None:
         raise ValueError(_t("give days or weeks, not both"))
     n = int(days) if days is not None else 7 * int(weeks) if weeks is not None else LOOKAHEAD_DAYS
@@ -182,25 +176,15 @@ def p6_lookahead(project: ProjectId, days: Optional[WindowDays] = None, weeks: O
 def p6_progress_curve(project: ProjectId, period: Period = "month", baseline: Optional[ProjectId] = None,
                       measure: Measure = "units", resource: Optional[str] = None, from_date: Optional[DateStr] = None,
                       to_date: Optional[DateStr] = None, updates: Optional[ProjectIds] = None) -> dict:
-    """Progress S-curve per month or week in the schedule's own weights: measure 'units' (labor and
-    nonlabor assignments, the default) or 'cost' (every resource); resource= one resource ID only.
-    periods: per period and cumulative values with % of the budget for baseline (baseline= Project
-    ID, default the project baseline; its planned dates), planned (the project's current planned
-    dates), actual (actual quantities, up to the data date) and forecast (actuals, then remaining
-    from the data date); period_count = the number of periods. to_date: exact values at the data date:
-    baseline planned (planned value),
-    planned, actual and actual %, earned and earned % (earned value: budget x performance % complete
-    by the earned value technique of the activity's WBS node: activity % complete by its percent
-    complete type, 0/100, 50/50, custom %, WBS milestones or resource curves), variance
-    (earned - baseline planned), spi (earned / baseline planned) and spi_actual (actual / baseline
-    planned, the units-based index); with measure='cost', to_date.cost = the cost earned value block of
-    p6_project_summary (expenses included; resource= that resource only), else null. updates= earlier updates of
-    the same schedule (Project IDs): their earned and actual totals at their own data date
-    (earned_points). from_date / to_date (YYYY-MM-DD) trim the periods; cumulatives stay exact.
-    checks: totals reached by the last period, actuals clipped at the data date, remaining starts
-    moved to it, quantities without dates, WBS nodes per earned value technique, spread (spans
-    over calendar time, resource curves applied or unknown, period actuals used). Periods spread
-    each assignment over the working time of its calendar and on its resource curve; see note."""
+    """Progress S-curve per month or week in the schedule's own weights: measure 'units' (labor and nonlabor,
+    default) or 'cost' (every resource); resource= one Resource ID only. periods: per period, cumulative and % of
+    budget for baseline (baseline= Project ID, default the project baseline; its planned dates), planned (current
+    planned dates), actual (to the data date) and forecast (actuals, then remaining). to_date, exact at the data
+    date: baseline_planned (planned value), planned, actual, earned (budget x performance % by each WBS node's
+    earned value technique), with %, variance = earned - baseline planned, spi = earned / baseline planned,
+    spi_actual = actual / baseline planned; cost (measure='cost'): cost earned value as p6_project_summary. updates=
+    earlier updates' Project IDs: their earned and actual at their own data date (earned_points). from_date /
+    to_date trim the periods; cumulatives stay exact. Also checks (totals reached, clipping, spread), note."""
     if period not in get_args(Period):
         raise ValueError(_t("period must be one of {periods}", periods=list(get_args(Period))))
     if measure not in get_args(Measure):
@@ -326,29 +310,17 @@ MILESTONE_ROW = ("task_code", "task_name", "task_type", "status_code", "wbs_name
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, baseline_dates: BaselineDates = "current",
                   open_only: bool = False, order: MsOrder = "date", codes: Optional[MsCodes] = None,
-                  offset: Offset = 0, limit: Limit = 50, detail: DetailArg = "full",
+                  offset: Offset = 0, limit: Limit = 50, detail: DetailArg = "brief",
                   fields: Optional[RowFields] = None) -> dict:
-    """Milestones of a project (TT_Mile start milestones, TT_FinMile finish milestones), one page by date
-    then Activity ID (order='variance': the largest variance in working days first, calendar days when the
-    calendar is unreadable, milestones without a baseline date last, then date): {total, offset, returned, next_offset, rows, counts, baseline, must_finish,
-    critical_definition, schedule_state, note}. A milestone has one date: the start of a start milestone,
-    the finish of a finish milestone, actual else early (date_kind actual or forecast). Row: task_code,
-    task_name, task_type, status_code, wbs_name, date, date_kind, baseline_date (the baseline activity with
-    the same Activity ID, same date rule; baseline_dates='planned' takes its planned date; None when it is
-    not in the baseline), variance_cd (date - baseline date, calendar days, positive = later), variance_wd
-    (working days of the milestone's calendar; None when it is unreadable), vs_baseline (late, early or
-    on_time within 5 minutes of working time; None without a baseline date), total_float_d (days of its
-    calendar; None when completed), critical (open and critical under the project definition, as
-    p6_critical_path), constraint cstr_type / cstr_label / cstr_date. counts over every milestone listed:
-    milestones, completed, open, critical, late, early, on_time, no_baseline, open_late. baseline= a
-    Project ID (default: the project baseline). open_only=True leaves completed milestones out.
-    codes= lists these Activity IDs instead of every milestone (any activity type: a task takes its
-    finish as its date), and not_found gives the IDs the project does not have. Every row also has
-    hard_constraint (its primary or secondary constraint is hard: start or finish on, on or before,
-    mandatory), predecessor_count (links into it), vs_constraint_wd (its date minus its constraint date in
-    working days of its calendar, positive = later; None without a constraint date), float_origin_type and
-    float_origin_explanation (where its total float comes from, as p6_float_origin; None when completed).
-    detail='brief' leaves the null values out of the rows; fields= keeps task_code and the keys named."""
+    """Milestones of a project, one page by date then Activity ID (order='variance': largest working day variance
+    first). Also counts (all pages), baseline, must_finish, critical_definition. date: start of a start milestone,
+    finish of a finish milestone, actual else early (date_kind). baseline_date: the same Activity ID in baseline=
+    (default the project baseline), same rule, or its planned date with baseline_dates='planned'. variance_cd
+    calendar days, variance_wd working days of its calendar, positive = later; vs_baseline late, early or on_time
+    (within 5 minutes). critical: open and critical under the project definition. hard_constraint (start or finish
+    on, on or before, mandatory), vs_constraint_wd (date minus constraint date, positive = later), float_origin_type
+    / _explanation (as p6_float_origin). open_only=True leaves completed ones out. codes= lists these Activity IDs
+    instead (a task takes its finish); not_found gives those missing."""
     brief = _brief_on(detail)
     flds = _row_fields(fields, MILESTONE_ROW)
     if baseline_dates not in get_args(BaselineDates):
@@ -447,28 +419,16 @@ def p6_milestones(project: ProjectId, baseline: Optional[ProjectId] = None, base
 
 @_tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False})
 def p6_project_summary(project: ProjectId, baseline: Optional[ProjectId] = None, explain: Explain = False) -> dict:
-    """One-call overview of a project (values of the last F9): project (name, calendar), dates (data
-    date, planned start, must finish by, scheduled finish, last schedule run, first start and last
-    finish of the activities, scheduled finish minus must finish by in calendar days and in working days
-    of the project calendar (None when it is unreadable)), activities (by
-    status, by type, open, open milestones), relationships (successor in the project; from and to
-    other projects), critical (counts of open activities, LOE and WBS summary left out, as
-    p6_critical_path; threshold_d, explain=True adds threshold_h), percent_complete (primary = units: actual / at completion units, labor plus
-    nonlabor, P6 Units % Complete as p6_list_wbs; p6_progress_curve gives % of the budget instead;
-    physical: physical % weighted by budget units; duration; activities completed;
-    units_vs_physical_mismatch: activities with units whose physical % and units % differ by more
-    than 0.01 point), baseline (the project baseline, baselines attached, the one used: baseline=
-    else the project baseline, its scheduled finish and data date; every key present, null without a
-    baseline; finish variance = scheduled finish minus the baseline's scheduled finish in
-    calendar days and in working days of the project calendar, baseline planned units % at the
-    data date and spi_units = earned units / baseline planned units, earned value and linear spread
-    as p6_progress_curve), cost (earned value in cost at the data date, P6's earned value fields:
-    BAC = budgeted cost of every assignment plus expenses, PV = baseline planned cost at the data date,
-    EV = budgeted cost x earned % of each activity's WBS technique, AC = actual cost plus actual
-    expenses, CV, SV, CPI, SPI, ETC, EAC by the project's estimate to complete technique (eac_method)
-    with the standard variants in eac_variants, VAC, TCPI; by_source: labor, nonlabor, material, other,
-    expenses; every key present, null without costs, PV, SV and SPI null without a baseline), counts
-    (WBS, assignments, resources, calendars, code assignments) and schedule_state."""
+    """One-call overview of a project: project (name, calendar); dates (data date, planned start, must finish by,
+    scheduled finish, last F9, activity span; finish minus must finish in calendar and working days); activities (by
+    status and type, open); relationships (internal, to and from other projects); critical (open counts as
+    p6_critical_path, threshold_d); percent_complete (primary = units: actual / at completion labor and nonlabor
+    units, P6 Units % Complete; physical weighted by budget units, duration, activities,
+    units_vs_physical_mismatch); baseline (baseline= else the project baseline; finish variance = finish minus the
+    baseline's, calendar and working days; planned units % at the data date, spi_units = earned / baseline planned
+    units, as p6_progress_curve); cost (P6 earned value at the data date: BAC, PV, EV, AC, CV, SV, CPI, SPI, ETC,
+    EAC by eac_method plus eac_variants, VAC, TCPI, by_source; null without costs, PV, SV, SPI without a
+    baseline); counts. Working days: project calendar. explain=True adds threshold_h."""
     con = _connect()
     pid = _project_id(con, project)
     con.execute("BEGIN")  # settings and every figure from one snapshot
@@ -499,32 +459,16 @@ def _trend_names(projects, eps: Optional[str]) -> list[str]:
 def p6_trend(projects: Optional[TrendProjects] = None, eps: Optional[str] = None, baseline: Optional[ProjectId] = None,
              codes: Optional[MsCodes] = None, milestones: TrendMs = "matched", near_critical_days: NonNegDays = 10,
              dcma: bool = True, offset: Offset = 0, limit: Limit = 20) -> dict:
-    """Trend across the schedule updates of one job, one row per update ordered by data date (then last F9,
-    then Project ID): projects= the Project IDs of the updates (baselines allowed), or eps= an EPS ID (every
-    project of that EPS node and of the EPS below it, baselines and templates left out); at least two
-    updates. One page (default 20 updates) {total, offset, returned, next_offset, rows, series, milestones,
-    near_critical_days, engine_version, notes}. Values of the
-    last F9 of each update, every figure of an update from one read snapshot. Row: update (1 = earliest),
-    project, name, data_date, last_schedule_date, stale (this server changed it after its F9), finish
-    (scheduled finish), must_finish, finish_vs_must_finish_wd, finish_variance_first_wd / _cd (against the
-    first update), finish_variance_previous_wd / _cd (against the previous one; None on the first): working
-    days of the update's project calendar (None when unreadable) and calendar days, positive = later;
-    baseline (the update's project baseline, or baseline= for every update), baseline_finish,
-    baseline_finish_variance_wd, units_pct (actual / at completion units), planned_units_pct (baseline
-    planned units % at the data date) and spi_units, as p6_project_summary; critical (project definition),
-    near_critical (open, not critical, total float at most near_critical_days days of its calendar),
-    negative_float, total_float of open activities (LOE and WBS summary left out) {open, with_float, min_d,
-    max_d, mean_d, median_d}; dcma {points, grade, failed, bei, bei_pass} as p6_health_check with its
-    defaults (no snapshot saved; dcma=False skips it, the slowest part); milestones: one item per milestone
-    followed {task_code, date (actual else early; start of a start milestone, else finish), date_kind,
-    status_code, slip_wd (against the previous update), variance_first_wd (against the first)}, working days
-    of the milestone's calendar in this update, None where the milestone is missing; changes since the
-    previous update {since, activities_added, activities_removed, links_added, links_removed, durations_cut}
-    (matched as p6_compare_projects; durations cut as p6_update_integrity), None on the first. Milestones
-    followed (sibling milestones: task_code, task_name, task_type, updates = how many hold it): codes= these
-    Activity IDs (any activity type: a task takes its finish), else milestones='matched' (default: TT_Mile
-    and TT_FinMile in every update), 'any' (in at least one) or 'none'; at most 20 without codes=, by date in
-    the latest update."""
+    """Trend across the updates of one schedule, one row per update by data date: projects= the updates' Project IDs
+    (baselines allowed) or eps= an EPS ID (with the EPS below it; no baselines or templates); at least two updates,
+    20 per page by default. Also series. Row: update (1 = earliest), stale (edited here after its F9), finish,
+    must_finish, finish variances vs the first update, the previous one and the baseline (each update's own, or
+    baseline=): _wd working days of its project calendar, _cd calendar days, positive = later; progress % and
+    spi_units (as p6_project_summary), critical, near_critical (open, not critical, total float <=
+    near_critical_days), negative_float, dcma (as p6_health_check; dcma=False skips this slow part), milestones
+    (slip_wd vs the previous update, variance_first_wd), changes since the previous one. Milestones followed: codes=
+    Activity IDs (a task takes its finish), else milestones='matched' (default: in every update), 'any' or 'none';
+    at most 20 without codes=."""
     if milestones not in get_args(TrendMs):
         raise ValueError(_t("milestones must be one of {choices}", choices=list(get_args(TrendMs))))
     near = _num(near_critical_days)
@@ -576,24 +520,16 @@ PORTFOLIO_SORT = {  # sort key of a row, then Project ID: nulls last
 def p6_portfolio(eps: Optional[str] = None, projects: Optional[PortfolioProjects] = None, sort: PortfolioSort = "eps",
                  dcma: bool = False, fields: Optional[PortfolioFields] = None, offset: Offset = 0,
                  limit: Limit = 50) -> dict:
-    """Portfolio view: one row per project, eps= an EPS ID (that EPS node and every EPS below it; baselines and
-    template projects left out) or projects= a list of Project IDs, one of them (at most 200 projects). One page
-    {total, offset, returned, next_offset, rows, source, eps, sort, totals, engine_version, notes}; values of the
-    last F9 of each project, every figure of a project from one read snapshot, as p6_project_summary. Row:
-    project, name, eps_id, eps_path, status (of the project WBS node), data_date, last_schedule_date, start (first
-    actual, else early start), finish (scheduled finish), must_finish, finish_vs_must_finish_wd, baseline (the
-    project baseline), baseline_finish, finish_variance_wd / _cd (scheduled finish minus the baseline's, working
-    days of the project calendar and calendar days, positive = later), min_float_d (lowest total float of the open
-    activities, LOE and WBS summary left out, days of each calendar), negative_float and critical (open activities,
-    project definition), open_activities, pct_complete and pct_basis (p6_project_summary primary %), spi (units, as
-    p6_project_summary baseline.spi_units), spi_cost and cpi (cost earned value, None without costs), stale
-    (changed by this server after its F9), links_in / links_out (relationships from and to other projects),
-    linked_projects, dcma {points, grade, failed, bei, bei_pass} as p6_health_check with its defaults, for the
-    rows of the page only and with dcma=True (about 1 s per large project), else None. sort: 'eps' (EPS tree order,
-    default), 'project', 'finish_variance' (latest first), 'float' (lowest first) or 'spi' (lowest first); then
-    Project ID, nulls last. fields= keeps project plus the keys named. totals cover every project, any page:
-    projects, late_vs_baseline, no_baseline, late_vs_must_finish, negative_float, behind_spi (spi below 1),
-    behind_spi_cost, cpi_below_1, stale, links_in, links_out, worst_finish_variance, lowest_float."""
+    """Portfolio view, one row per project: eps= an EPS ID (with the EPS below it; no baselines or templates) or
+    projects= Project IDs, not both (at most 200). Also totals, notes. Figures as p6_project_summary. Row: EPS,
+    status, dates, baseline, finish_variance_wd / _cd (finish minus the baseline's, project calendar working days
+    and calendar days, positive = later), min_float_d (open activities, LOE and WBS summary left out),
+    negative_float and critical (project definition), pct_complete, spi (units, as p6_project_summary), spi_cost,
+    cpi, stale (edited here after its F9), links_in / links_out (other projects), dcma (as p6_health_check, page
+    rows only, with dcma=True: about 1 s per large project). sort: 'eps' (tree order, default), 'project',
+    'finish_variance' (latest first), 'float' or 'spi' (lowest first), nulls last. totals cover every project:
+    late_vs_baseline, no_baseline, late_vs_must_finish, negative_float, behind_spi (below 1), cpi_below_1, stale,
+    worst variance, lowest float."""
     if sort not in PORTFOLIO_SORT:
         raise ValueError(_t("sort must be one of {sorts}", sorts=list(PORTFOLIO_SORT)))
     if isinstance(fields, str):
@@ -831,20 +767,15 @@ def p6_list_expenses(project: ProjectId, task_code: Optional[ActivityId] = None,
 def p6_resource_loading(project: ProjectId, resource: Optional[str] = None, role: Optional[str] = None,
                         period: Period = "month", from_date: Optional[DateStr] = None, to_date: Optional[DateStr] = None,
                         offset: Offset = 0, limit: Limit = 100) -> dict:
-    """Time-phased resource loading of a project, one page: {total, offset, returned, next_offset, rows,
-    periods, resources, counts, data_date, schedule_state, note}. One row per resource and month or week
-    (period=), ordered by resource (labor and nonlabor first, then material, each by Resource ID) then
-    period start, from the resource's first to its last loaded period: budget (budgeted units on the
-    planned dates), actual (up to the data date; null for periods after it), remaining (from the remaining
-    dates), load (actual + remaining), available (working hours of the resource's calendar in the period x
-    its max units per hour by effective date, RSRCRATE), load_pct, over (load above available) and over_by.
-    Quantities are spread over the working time of each assignment's calendar and on its resource curve,
-    as p6_progress_curve. resources: per resource kind, unit, calendar, max units per hour at the data date,
-    totals (budget, actual, remaining, at completion: the quantities of p6_resource_summary), peak period
-    and over-allocated periods. Material quantities are in their own unit and not compared with a limit.
-    resource= one Resource ID, role= the assignments of one Role ID; from_date / to_date (YYYY-MM-DD) trim
-    the periods. counts: over-allocated periods and resources over (labor and nonlabor), resources without
-    a max units limit."""
+    """Time-phased resource loading of a project, one page; also periods, resources, counts, data_date,
+    schedule_state, note. One row per resource and month or week (period=), labor and nonlabor first, then material,
+    by Resource ID then period: budget (on planned dates), actual (to the data date; null after), remaining, load
+    (actual + remaining), available (working hours of the resource's calendar x its max units per hour by effective
+    date), load_pct, over and over_by. Spread on each assignment's calendar and resource curve, as
+    p6_progress_curve. resources: kind, unit, calendar, max units per hour, totals (as p6_resource_summary), peak
+    and over-allocated periods. Material is in its own unit, never compared with a limit. resource= one Resource ID,
+    role= one Role ID's assignments; from_date / to_date (YYYY-MM-DD) trim the periods. counts: over-allocated
+    periods, resources over, resources without a max units limit."""
     if period not in get_args(Period):
         raise ValueError(_t("period must be one of {periods}", periods=list(get_args(Period))))
     lo = _parse_dt(from_date, "from_date")[0] if from_date else None

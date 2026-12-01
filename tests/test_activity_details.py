@@ -26,7 +26,7 @@ def write(p6, sql: str, *args) -> None:
 # ----------------------------------------------------------------- synthetic database (make_db)
 
 def test_get_activity_steps_and_expenses(p6):
-    a = p6.call("p6_get_activity", project="DEMO-A", task_code="A1010")
+    a = p6.call("p6_get_activity", project="DEMO-A", task_code="A1010", detail="full")
     assert a["steps"] == [
         {"proc_id": 1, "seq": 10, "step": "Concept", "weight": 1.0, "pct_complete": 100.0, "completed": True,
          "description": "Agreed with the client", "description_truncated": False},  # HTML BLOB as plain text
@@ -35,7 +35,7 @@ def test_get_activity_steps_and_expenses(p6):
         {"proc_id": 3, "seq": 30, "step": "Approval", "weight": 1.0, "pct_complete": 0.0, "completed": False,
          "description": None, "description_truncated": False}]
     assert "expenses" not in a  # only when the activity has some
-    e = p6.call("p6_get_activity", project="DEMO-A", task_code="A1020")
+    e = p6.call("p6_get_activity", project="DEMO-A", task_code="A1020", detail="full")
     assert "steps" not in e and e["expenses"] == [{
         "cost_item_id": 1, "expense": "Switchgear", "category": "Materials", "cost_account": None,
         "budgeted_cost": 10000.0, "actual_cost": 0.0, "remaining_cost": 10000.0, "at_completion_cost": 10000.0,

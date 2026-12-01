@@ -43,7 +43,8 @@ BUILTIN: tuple[Line, ...] = (
     Line("planned", "Planned dates are never written; new activities come from p6_add_activities or p6_import_xer.",
          eppm="Planned dates are never written; new activities are added in P6 EPPM, then pulled."),
     Line("paging", "List tools return {total, offset, returned, next_offset, rows}: pass offset=next_offset for the "
-                   "next page (null = last). fields= trims activity rows."),
+                   "next page (null = last). Rows leave null values out (an absent key means null): detail='full' "
+                   "gives every key, fields= keeps the keys named."),
     Line("overview", "Overview first: p6_project_summary."),
     Line("sql", "Use p6_sql_select only when no other tool fits."),
 )
