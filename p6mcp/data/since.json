@@ -326,14 +326,6 @@
    },
    "since": "1.0.0"
   },
-  "p6_health_check_compare": {
-   "args": {
-    "after": "1.0.0",
-    "before": "1.0.0",
-    "project": "1.0.0"
-   },
-   "since": "1.0.0"
-  },
   "p6_import_progress": {
    "args": {
     "allow_after_data_date": "3.8.0",
