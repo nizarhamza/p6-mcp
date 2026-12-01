@@ -5,8 +5,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
-4.0 "Consistent": breaking changes announced in 3.8.0 (README, Coming in 4.0). Each removed form is refused for one
-release with its replacement in the message.
+## [4.0.0] - 2026-12-01
+
+4.0 "Consistent": the breaking changes announced in 3.8.0 (README, Changes in 4.0). Each removed form is refused
+for one release with its replacement in the message. Your own skills and saved prompts may need the new names: the
+Skills page flags a skill that names a removed tool. The core skills come from the skill shop's 4.0 catalog.
 
 ### Removed
 
@@ -47,8 +50,9 @@ release with its replacement in the message.
 - B7: `p6_health_check_compare` (71 tools). A client that still calls it gets "p6_health_check_compare was removed in
   4.0: use p6_health_check(project, compare_with=...)". `p6_health_check(compare_with='latest' | 'previous' | <id>)`
   runs the check and returns the same comparison under `compare`; comparing two saved snapshots without a new run is
-  no longer offered. An unknown snapshot id now lists the project's latest snapshot ids in the refusal. The 3.8.0
-  `deprecations` notices are gone with it: every form they announced is refused.
+  no longer offered. A comparison that cannot be made (no earlier snapshot, an unknown id) no longer fails the
+  check: `compare` holds `{error}` (an unknown id lists the project's latest snapshot ids). The 3.8.0 `deprecations`
+  notices are gone with it: every form they announced is refused.
 - B8: compatibility code dropped. The `update_check` and `skills_disabled` settings are no longer read (a file that
   holds them keeps loading). A config file written before 1.9 (`schema_version` below 3) is no longer converted: the
   server reports it and Settings offers its reset (the old file is kept beside the new one). The conversion of the
@@ -69,6 +73,13 @@ release with its replacement in the message.
 
 ### Added
 
+- `p6_dangling` `fix_items` (the items of every suggestion, all pages, each link once) and `p6_redundant_links`
+  `fix_ids` (the links that do not drive and can go together, every open activity keeping a predecessor and a
+  successor): one `p6_add_relationships` and one `p6_delete_relationships` call each (the new shop skill
+  schedule-fix-apply uses them).
+- The skill shop's 4.0 catalog: 4.0 reads `v4/index.json` and `v4/skills/` (3.x apps keep the root catalog, frozen);
+  an entry with a `max_app_version` lower than the app is never listed or installed. New shop skills:
+  schedule-fix-apply (dangling and redundant link fixes, applied on your yes) and monthly-progress-report.
 - `p6mcp/data/since.json` (packaged): the first release of every tool and argument, written from the release tags by
   `tools/gen_since.py` (`--check` in the release steps). The skill shop's catalog check refuses a skill whose calls
   need a newer app than its `min_app_version` (plan 7.3).
