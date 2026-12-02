@@ -16,7 +16,7 @@ schedules on Windows. It reads the P6 database itself (P6 Professional standalon
 copy of projects of a **P6 Professional database on SQL Server or Oracle**, plain **XER files**, or projects of a
 live **P6 EPPM server** (on premises or Oracle Cloud), and answers scheduling questions with real
 computations: critical path and driving path, total float, the **DCMA 14-point check**, look-ahead, baseline and
-update comparison, CPM what-if and Monte Carlo schedule risk. Unlike XER-only MCP servers, it can also **write
+update comparison, CPM what-if and Monte Carlo schedule risk, with Excel and Word reports. Unlike XER-only MCP servers, it can also **write
 changes back**: to the P6 database (durations, logic, constraints, actuals, resource assignments, calendars,
 baselines, steps, notebooks, expenses and UDFs), or to the P6 EPPM server through a push you approve. Each change is previewed in a dry run, applied only after your confirmation,
 backed up first and recorded in an edit log.
