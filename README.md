@@ -17,8 +17,8 @@ copy of projects of a **P6 Professional database on SQL Server or Oracle**, plai
 live **P6 EPPM server** (on premises or Oracle Cloud), and answers scheduling questions with real
 computations: critical path and driving path, total float, the **DCMA 14-point check**, look-ahead, baseline and
 update comparison, CPM what-if and Monte Carlo schedule risk. Unlike XER-only MCP servers, it can also **write
-changes back**: to the P6 database (durations, logic, constraints, actuals, units and UDFs), or to the P6 EPPM
-server through a push you approve. Each change is previewed in a dry run, applied only after your confirmation,
+changes back**: to the P6 database (durations, logic, constraints, actuals, resource assignments, calendars,
+baselines, steps, notebooks, expenses and UDFs), or to the P6 EPPM server through a push you approve. Each change is previewed in a dry run, applied only after your confirmation,
 backed up first and recorded in an edit log.
 
 > MCP for Primavera P6 is an independent project. It is not affiliated with, endorsed or sponsored by Oracle.
@@ -40,7 +40,8 @@ from the schedule; the model explains it. Dates and float come from P6's last sc
   codes or UDFs, relationships with the project's lag calendar rule, critical path (total float or longest path),
   driving path, float paths, where an activity's float comes from, float distribution, look-ahead windows.
 - **Schedule quality**: DCMA 14-point check with the project's own P6 thresholds, logic density and a weighted
-  grade, comparison with earlier checks, out-of-sequence progress, dangling ends, redundant links.
+  grade, comparison with earlier checks, out-of-sequence progress and its fixes, dangling ends, redundant links,
+  calendar checks and whether a project was resource leveled.
 - **Comparisons, what-if and risk**: two updates or a baseline compared activity by activity and link by link,
   with slip causes and float erosion; an integrity review of an update against the previous one (questions to
   raise, not proof); a CPM engine checked against P6's F9 (`p6_cpm_validate` reports the match) for what-if
@@ -56,9 +57,11 @@ from the schedule; the model explains it. Dates and float come from P6's last sc
 - **P6 Professional on SQL Server or Oracle** (read only): the projects you choose, by Project ID or EPS, and
   their baselines are copied into a local read-only copy with SELECT statements only; every read tool runs on it
   and says when it was copied.
-- **Edits** (off by default): durations, constraints, actual dates, physical % complete, resource assignment
-  units, activity UDF values, activity code values, WBS moves, relationships, schedule options, EPS, deletes,
-  backups and restore.
+- **Edits** (off by default): durations, constraints, actual dates, physical % complete, resource assignments
+  (add, remove, swap, units) and new resources, activity UDF values, activity code values, WBS moves,
+  relationships, calendars (holidays, work week, hours), baselines, steps, notebooks, expenses, out-of-sequence
+  fixes, schedule options, EPS, deletes, backups and restore; the batch edits take a filter (where=) as well as a
+  list.
 
 ## Install
 

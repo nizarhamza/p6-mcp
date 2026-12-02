@@ -5,6 +5,12 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-02
+
+4.1 "Baselines and resources": baselines in the database, resource and assignment writes, bulk edits by filter,
+calendar, step, notebook and expense writes, out-of-sequence fixes applied and a leveling check, each measured on
+P6 25.12 samples before it was written. Nothing is removed or renamed: 4.0 calls work as they did. 82 tools.
+
 ### Added
 
 - `p6_schedule_whatif`: the fragnet block gets `insert_items`, the fragnet as `p6_add_activities` items (new
