@@ -164,6 +164,20 @@ def test_dashboard_downloads_as_xlsx(live):
     assert la["file_name"] == "DEMO-A_lookahead.xlsx" and post(live, la["download_url"]).content[:2] == b"PK"
 
 
+def test_word_dashboard_and_report_download_as_docx(live):
+    pytest.importorskip("docx")
+    res = call(live, "p6_export_dashboard", project="DEMO-A", file_name="Board report.docx")
+    assert res["file_name"] == "Board report.docx" and res["format"] == "docx" and res["cards"]
+    r = post(live, res["download_url"])
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert r.headers["content-type"] == files.CONTENT_TYPES[".docx"]
+    rep = call(live, "p6_export_report", markdown="# Weekly review\n\nAll **good**.", project="DEMO-A")
+    assert rep["file_name"] == "DEMO-A_report.docx" and rep["title"] == "Weekly review"
+    assert post(live, rep["download_url"]).content[:2] == b"PK"
+    with pytest.raises(Exception, match="template is not available to remote clients"):
+        call(live, "p6_export_report", markdown="# x", template="C:\\temp\\t.dotx")
+
+
 def test_export_arguments_and_signature(live):
     with pytest.raises(Exception, match="path is not available to remote clients"):
         call(live, "p6_export_xer", project="DEMO-A", path="C:\\temp\\x.xer")

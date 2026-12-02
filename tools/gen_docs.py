@@ -32,7 +32,7 @@ GROUPS: list[tuple[str, list[str]]] = [
                           "p6_progress_check", "p6_out_of_sequence", "p6_leveling_check"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
                                 "p6_resource_loading", "p6_list_expenses", "p6_export_dashboard",
-                                "p6_export_lookahead"]),
+                                "p6_export_lookahead", "p6_export_report"]),
     ("Comparison, what-if and risk", ["p6_compare_projects", "p6_update_integrity", "p6_trend", "p6_cpm_validate",
                                       "p6_schedule_whatif", "p6_schedule_risk"]),
     ("XER files", ["p6_inspect_xer", "p6_import_xer", "p6_export_xer"]),
@@ -92,9 +92,12 @@ SUMMARY = {
     "p6_resource_loading": "Units per resource and month or week against max units: over-allocated periods and peaks",
     "p6_list_expenses": "Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with "
                         "totals by expense category",
-    "p6_export_dashboard": "Excel project controls dashboard: one A3 page with charts, plus detail sheets",
+    "p6_export_dashboard": "Project controls dashboard: Excel (one A3 page with charts, plus detail sheets) or Word "
+                           "(an A4 report with native charts, optionally on your own template)",
     "p6_export_lookahead": "Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical "
                            "work in red, data date marked",
+    "p6_export_report": "A report written in Markdown (a skill's report, a review, minutes) as a Word document, "
+                        "optionally on your own template",
     "p6_compare_projects": "Two updates or a baseline compared activity by activity and link by link, with slip "
                            "causes and float erosion",
     "p6_update_integrity": "Review of an update against the previous one: changes a reviewer should question",

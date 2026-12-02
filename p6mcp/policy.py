@@ -43,6 +43,7 @@ TOOL_KIND: dict[str, str] = {
     "p6_portfolio": READ, "p6_list_expenses": READ,  # 3.8.0
     # file output (p6_eppm_pull: the local working copy, the server is only read)
     "p6_export_xer": FILE, "p6_export_dashboard": FILE, "p6_export_lookahead": FILE, "p6_eppm_pull": FILE,
+    "p6_export_report": FILE,  # 4.2.0 (F8): a Markdown report as a Word document
     "p6_pmdb_refresh": FILE,  # the local copy of a P6 Professional SQL Server / Oracle database (read with SELECT only)
     # write
     "p6_update_activities": WRITE, "p6_add_activities": WRITE, "p6_update_assignments": WRITE,
@@ -77,13 +78,14 @@ BASIC_TOOLS = frozenset({
 # the report exports (an Excel workbook at a path the caller names; never p6_export_xer, a full data copy).
 REVIEW_LEFT_OUT = frozenset({"p6_list_backups", "p6_edit_log", "p6_sql_select", "p6_inspect_xer",
                              "p6_eppm_projects", "p6_eppm_status", "p6_shop_search", "p6_shop_get"})
-REVIEW_FILE_TOOLS = frozenset({"p6_export_dashboard", "p6_export_lookahead"})
+REVIEW_FILE_TOOLS = frozenset({"p6_export_dashboard", "p6_export_lookahead", "p6_export_report"})
 REVIEW_TOOLS = (frozenset(t for t, k in TOOL_KIND.items() if k == READ and t not in REVIEW_LEFT_OUT)
                 | REVIEW_FILE_TOOLS)
 PROFILES = ("basic", "review", "full")  # config.TOOL_PROFILES
 PROFILE_TOOLS = {"basic": BASIC_TOOLS, "review": REVIEW_TOOLS}  # full: every tool
 # Tools that do not need a database (the rest refuse with the "No database configured" message)
 NO_DB_TOOLS = frozenset({"p6_diagnose", "p6_inspect_xer", "p6_shop_search", "p6_shop_get", "p6_shop_install",
+                         "p6_export_report",  # needs the database only with project=
                          "p6_eppm_projects", "p6_eppm_pull", "p6_eppm_status", "p6_pmdb_refresh",
                          "p6_use_database"})
 # The skill shop (p6mcp.shop): GitHub reads, offered only while the setting shop_enabled is on
@@ -162,16 +164,19 @@ def refusal(tool: str, profile: str, allow_writes: bool, shop: bool = True) -> O
 #   upload page (upload_id instead of a path). p6_import_xer stays a write (remote edits switch and p6:write).
 REMOTE_READ_SCOPE, REMOTE_WRITE_SCOPE = "p6:read", "p6:write"
 LOCAL_PATH_TOOLS = frozenset({"p6_import_xer", "p6_inspect_xer", "p6_export_xer", "p6_export_dashboard",
-                              "p6_export_lookahead", "p6_import_progress"})
+                              "p6_export_lookahead", "p6_import_progress", "p6_export_report"})
 # file handoff (p6mcp.remote.files): export tool -> file extension; tools that read an uploaded XER
-REMOTE_DOWNLOAD_TOOLS = {"p6_export_xer": ".xer", "p6_export_dashboard": ".xlsx", "p6_export_lookahead": ".xlsx"}
+# (allowed extensions, the first the default: a file_name ending with another one picks it)
+REMOTE_DOWNLOAD_TOOLS = {"p6_export_xer": (".xer",), "p6_export_dashboard": (".xlsx", ".docx"),
+                         "p6_export_lookahead": (".xlsx",), "p6_export_report": (".docx",)}
 REMOTE_UPLOAD_TOOLS = frozenset({"p6_inspect_xer", "p6_import_xer"})
 REMOTE_FILE_TOOLS = frozenset(REMOTE_DOWNLOAD_TOOLS) | REMOTE_UPLOAD_TOOLS
 assert REMOTE_FILE_TOOLS <= LOCAL_PATH_TOOLS
 REMOTE_NEVER = ((LOCAL_PATH_TOOLS - REMOTE_FILE_TOOLS) | SHOP_TOOLS
                 | frozenset(t for t, k in TOOL_KIND.items() if k in (DESTRUCTIVE, CONFIG)))
 REMOTE_AS_WRITE = frozenset({"p6_eppm_pull", "p6_pmdb_refresh"})
-REMOTE_NO_PATH_ARGS = {"p6_schedule_options": ("xer_path",)}  # listed remotely, but these arguments are refused
+REMOTE_NO_PATH_ARGS = {"p6_schedule_options": ("xer_path",), "p6_export_dashboard": ("template",),
+                       "p6_export_report": ("template",)}  # listed remotely, but these arguments are refused
 REMOTE_OFF = ("{tool} is not available to remote clients (claude.ai, ChatGPT): it works with files or settings on "
               "the PC, or deletes data. Use it from a local client on the PC.")
 REMOTE_PATH_ARG = ("{arg} is not available to remote clients: it names a file on the PC. Use this tool from a local "

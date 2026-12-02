@@ -357,6 +357,181 @@ def _xl_style(cell, attr: str, obj, seen: dict) -> None:
     setattr(cell._style, _XL_STYLE_KEYS[attr], hit[1])
 
 
+def _act_label(code: str, name: Optional[str]) -> str:
+    return f"{code} - {name or ''}".rstrip(" -")
+
+
+def _wbs_label(w: Mapping) -> str:
+    """A WBS on a chart axis: its code (relative to the project) and name."""
+    return (f"{w['code']}. {w['name']}" if w["depth"] == 1 else f"{w['code']} {w['name']}")[:40]
+
+
+def _dash_model(d: dict) -> dict:
+    """What the Excel and the Word dashboards both show, from what p6_export_dashboard gathered (d): status rules,
+    the 7 cards, the float path groups, the DCMA rows, the facts and notes of the Reports sheet, the milestones,
+    critical and delayed activities and the series of the charts. The workbook and the document lay it out."""
+    near, rd, st, hc, sm = d["near"], d["rd"], d["state"], d["hc"], d["summary"]
+    dd = _db_dt(rd["project"]["last_recalc_date"])
+    lsd = _db_dt(rd["project"]["last_schedule_date"])
+    bname = rd["baseline"]["proj_short_name"] if rd["baseline"] else None
+    brand, trend = d["brand"], d.get("trend")
+    head = brand["primary"]
+    crit, acts, ms = d["crit"], rd["acts"], rd["milestones"]
+
+    def fclass(tf: Optional[float]) -> Optional[str]:
+        return None if tf is None else "neg" if tf < 0 else "near" if tf <= near else "ok"
+
+    def late(v: Optional[float]) -> str:  # a slip in working days against the baseline
+        return "No baseline" if v is None else "Delayed" if v > near else "At risk" if v > 0 else "On track"
+
+    def act_status(a: Mapping) -> str:  # Completed, Critical (project definition), else by the slip
+        return "Completed" if a["status_code"] == "TK_Complete" else "Critical" if a["task_code"] in crit else late(a["slip_d"])
+
+    # float paths of the last F9 (path 1 = most critical), else open activities up to near_critical_days
+    fp = sorted((a for a in acts if a["float_path"] is not None and a["task_type"] not in ("TT_LOE", "TT_WBS")),
+                key=lambda a: (a["float_path"], a["float_path_order"] or 0, a["task_code"]))
+    if fp:
+        groups = [(f"Path {k}", list(g)) for k, g in itertools.groupby(fp, key=lambda a: a["float_path"])]
+        cp_how = (f"the {len(groups)} float paths P6 calculated at the last F9 (path 1 = most critical), each in P6's "
+                  "order (float_path_order)")
+    else:
+        near_rows = sorted((a for a in acts if a["status_code"] != "TK_Complete" and a["task_type"] not in ("TT_LOE", "TT_WBS")
+                            and a["tf_d"] is not None and a["tf_d"] <= near),
+                           key=lambda a: (a["tf_d"], a["start"] or datetime.max, a["task_code"]))
+        groups = [(f"TF {k:g} d", list(g)) for k, g in itertools.groupby(near_rows, key=lambda a: a["tf_d"])]
+        cp_how = (f"no float paths are stored (enable multiple float paths in the P6 schedule options), so it lists the "
+                  f"open activities with total float up to {near:g} d, grouped by total float value")
+
+    # schedule quality (DCMA 14)
+    chk = hc["checks"]
+    dcma = []
+    for k in [k for k in DCMA_CHECKS if k in chk and k not in HC_UNSCORED] + (["key_dates"] if "key_dates" in chk else []):
+        c, rule = chk[k], DCMA_CHECKS.get(k, (None, None))[1]
+        ratio = rule == "ratio"
+        thr = c.get("threshold")
+        thr_txt = "" if thr is None or rule is None else ("<= " if rule == "max" else ">= ") + (f"{thr:g}" if ratio else f"{thr:g} %")
+        res = "Information" if k == "key_dates" else {True: "Pass", False: "Fail", None: "Not evaluated"}[c.get("pass")]
+        dcma.append({"key": k, "label": DCMA_LABELS.get(k, k), "result": res, "count": c.get("count"),
+                     "of": c.get("denominator"), "value": c.get("value") if ratio else c.get("pct"), "ratio": ratio,
+                     "threshold": thr_txt})
+
+    cv = d["curve"]
+    cvb = cv and cv["baseline"]
+    facts = [("Project", d["project"]), ("Project name", d["name"]), ("Company", brand["company"]),
+             ("Prepared by", d["prepared_by"]), ("Revision", d["revision"]), ("Database file", d["db"]),
+             ("Project calendar", rd["calendar"]), ("Data date", dd), ("Last schedule run (F9)", lsd),
+             ("Edited since the last F9", "Yes: open P6 and press F9, then export again" if st["stale"] else "No"),
+             ("Baseline", f"{bname} ({'baseline=' if d['baseline_arg'] else 'project baseline'}), {d['baseline_dates']} dates"
+              if bname else "None: set a project baseline in P6 or pass baseline="),
+             ("Critical", sm["critical"]["definition"]), ("Delayed and at risk", f"more than {near:g} / up to {near:g} "
+                                                                                  "working days after the baseline finish"),
+             ("S-curve", f"{cv['measure']['kind']} per {cv['period']}" + (f", baseline {cvb['project']}" if cvb else "")
+              if cv else "not drawn"),
+             ("DCMA thresholds", hc["threshold_source"]),
+             *([("Trend", f"{len(trend['rows'])} updates, data dates {trend['rows'][0]['data_date'][:10]} to "
+                          f"{trend['rows'][-1]['data_date'][:10]}: " + ", ".join(u["project"] for u in trend["rows"]))]
+               if trend else []),
+             ("Generated", d["now"]), ("Server version", SERVER_VERSION)]
+    notes = [
+        "Dates, float and the critical path are those of the last F9 in P6; changes made after it show only once P6 "
+        "reschedules.",
+        f"Slip and variance: working days between the baseline date and the forecast or actual date, on the project "
+        f"calendar ({rd['calendar'] or 'none'}) for the project figures and on each activity's or milestone's own calendar "
+        "otherwise, as P6 variance columns.",
+        f"Status: Critical = the project's critical definition; Delayed = open and more than {near:g} working days later "
+        f"than the baseline finish; At risk = later by up to {near:g}; On track = not later.",
+        "Remaining duration (card): working days of the project calendar from the data date to the forecast finish.",
+        f"Schedule Overview: every activity of the last F9 ({len(acts):,}" + (f", the first {DASH_ACT_CAP:,} listed"
+        if len(acts) > DASH_ACT_CAP else "") + f") under a band per WBS in P6 order; it opens folded to the WBS bands of "
+        f"level {DASH_SO_LEVEL} (outline buttons on the left show the activities). Baseline dates of the same Activity "
+        "ID; % complete by each activity's percent complete type; labor units as stored; original and remaining "
+        "durations in days of the activity calendar, actual duration in working days to the actual finish or data date.",
+        "Schedule Overview WBS bands: earliest start and latest finish of their activities (actual finish once all are "
+        "completed), summed labor units, % complete = actual / (actual + remaining) labor units, else the duration %; "
+        "original duration from the earliest planned start to the latest planned finish, remaining from the data date "
+        "(or the earliest open start) to the latest open finish, actual from the earliest actual start to the data date "
+        "(or the last actual finish), in working days of the project calendar.",
+        f"Critical Path sheet: {cp_how}. A bold line separates the paths. Slip against the baseline finish in working "
+        "days of the activity calendar; total float in days.",
+        "DCMA checks: open activities = not completed, LOE and WBS summary left out; the relationship checks count the "
+        "links whose successor is open.",
+        "WBS Progress and Level 2 Progress (dashboard): units % complete = actual / (actual + remaining) labor and "
+        "nonlabor units; baseline planned % = baseline assignments of the activities with the same Activity ID, spread "
+        "linearly between their planned dates, at the data date.",
+        "Finish Variance by WBS (dashboard): working days of the project calendar from the latest baseline finish to "
+        "the latest finish of the level 1 WBS's activities; colored by the status rule above (gray: all completed).",
+        "S-curve: quantities are spread linearly over calendar time between the assignment dates (P6 spreads over "
+        "working time and resource curves) and the actual curve is rebuilt from the actual dates, so only the values at "
+        "the data date are exact. Earned value = budget x activity % complete (its percent complete type).",
+        *([f"Trend sheet: one row per update of trend=, ordered by data date, each from its own last F9: scheduled "
+           "finish and must finish date; the finish against the must finish date, the first and the previous update "
+           "and the update's baseline in working days of the update's project calendar; units % complete, baseline "
+           "planned units % at the data date and SPI (units) as the cards; critical activities (project definition), "
+           f"near critical (open, not critical, total float up to {near:g} d), negative float, minimum and median total "
+           "float of open activities; the DCMA weighted score with its failed checks and BEI; activities and links added "
+           "and removed and durations cut since the previous update (activities by Activity ID). Charts: forecast "
+           "finish and must finish, then units % complete, baseline planned % and SPI (right axis) per data date. "
+           "Milestones: those in every update (or milestones=), dates actual (A) else forecast."] if trend else [])]
+
+    # cards: (glyph, title, value, Excel number format, detail, color, data bar value)
+    pc, bl, cr = sm["percent_complete"], sm["baseline"], sm["critical"]
+    kpi, ms_open = rd["kpi"], [m for m in ms if m["status_code"] != "TK_Complete" and m["variance_d"] is not None]
+    real = [a for a in acts if a["task_type"] not in ("TT_LOE", "TT_WBS")]
+    open_real = [a for a in real if a["status_code"] != "TK_Complete"]
+    n_delayed = sum(1 for a in open_real if late(a["slip_d"]) == "Delayed")
+    n_risk = sum(1 for a in open_real if late(a["slip_d"]) == "At risk")
+    plan = bl.get("planned_units_pct_at_data_date")
+    td = cv["to_date"] if cv else None
+    sv = 100 * td["variance"] / td["baseline_planned"] if td and td["baseline_planned"] else None
+    thr_d = cr.get("threshold_d")
+    crit_sub = ("On the longest path (project setting)" if thr_d is None
+                else f"Total float <= {thr_d:g} d (project setting)")
+    bfin, vb, rem = rd["bl_finish"], kpi["vs_baseline_d"], kpi["remaining_d"]
+    n_late = sum(1 for m in ms_open if m["variance_d"] > 0)
+    cards = [
+        ("◔", "Overall Progress", pc["primary_pct"], '0.00"%"',
+         f"Planned: {plan:.2f}%  |  Variance: {pc['primary_pct'] - plan:+.2f}%" if plan is not None and pc["primary_pct"]
+         is not None else "No baseline plan at the data date", "0072B2", pc["primary_pct"]),
+        ("◎", "Critical Activities", cr["critical"], "#,##0", crit_sub, DASH_FLOAT["neg"], None),
+        ("◷", "Delayed Activities", n_delayed if bname else None, "#,##0",
+         f"Behind baseline by over {near:g} wd; {n_risk:,} at risk" if bname else "No baseline", DASH_FLOAT["near"], None),
+        ("Δ", "Schedule Variance", sv, '+0.0"%";-0.0"%";0.0"%"',
+         f"Earned vs baseline planned (SPI {td['spi']:.2f})" if sv is not None else "Needs a baseline with resources",
+         "7B61C9", None),
+        ("⚑", "Forecast Completion", _db_dt(rd["project"]["scd_end_date"]), "dd-mmm-yy",
+         f"Baseline: {bfin:%d %b %Y} ({vb:+.1f} wd)" if bfin and vb is not None else "No baseline", "009E73", None),
+        ("▸", "Remaining Duration", rem, '0" d"' if rem is None or float(rem).is_integer() else '0.0" d"',
+         "Working days to the forecast finish", head, None),
+        ("◆", "Milestones Late", n_late if ms_open else None, "0",
+         f"of {len(ms_open)} open milestones with a baseline" if ms_open else "No open milestone with a baseline",
+         DASH_FLOAT["neg"] if n_late else DASH_GOOD, None)]
+    card_values = [{"card": title, "value": value.strftime("%Y-%m-%d") if isinstance(value, datetime)
+                    else round(value, 2) if isinstance(value, float) else value, "text": _xl_shown(value, fmt),
+                    "detail": sub} for _, title, value, fmt, sub, _, _ in cards]
+
+    def pick(level: int) -> tuple[list, int]:  # WBS of a level with units in P6 order; past the cap, the most budget
+        all_ = [w for w in rd["rows"] if w["depth"] == level and w["units_pct"] is not None]
+        keep = {w["wbs_id"] for w in sorted(all_, key=lambda w: (-(w["budget_units"] or 0), w["code"]))[:DASH_WBS_BARS]}
+        return [w for w in all_ if w["wbs_id"] in keep], len(all_)
+
+    l1, n_l1 = pick(1)
+    l2, n_l2 = pick(2)
+    fv = [w for w in rd["rows"] if w["depth"] == 1 and w["finish_var_d"] is not None][:DASH_WBS_BARS]
+    fv_tone = [DASH_STATUS["Completed" if w["all_done"] else late(w["finish_var_d"])] for w in fv]
+    shown_ms = ms if len(ms) <= DASH_PANEL_MILESTONES else sorted(
+        ([m for m in ms if m["status_code"] != "TK_Complete"] + [m for m in ms if m["status_code"] == "TK_Complete"])
+        [:DASH_PANEL_MILESTONES], key=lambda m: (m["date"] or datetime.max, m["task_code"]))
+    ms_status = ["Completed" if m["status_code"] == "TK_Complete" else late(m["variance_d"]) for m in shown_ms]
+    flagged = [a for a in open_real if a["task_code"] in crit or late(a["slip_d"]) == "Delayed"]
+    flagged.sort(key=lambda a: (a["task_code"] not in crit, (a["tf_d"] or 0) if a["task_code"] in crit
+                                else -(a["slip_d"] or 0), a["start"] or datetime.max, a["task_code"]))
+    return {"dd": dd, "lsd": lsd, "bname": bname, "fclass": fclass, "late": late, "act_status": act_status,
+            "fp": bool(fp), "groups": groups, "cp_how": cp_how, "dcma": dcma, "facts": facts,
+            "notes": notes + list(d["warnings"]), "n_warnings": len(d["warnings"]), "cards": cards,
+            "card_values": card_values, "l1": l1, "n_l1": n_l1, "l2": l2, "n_l2": n_l2, "fv": fv, "fv_tone": fv_tone,
+            "shown_ms": shown_ms, "ms_status": ms_status, "flagged": flagged}
+
+
 def _dash_book(d: dict) -> tuple[Any, dict, list]:
     """The dashboard workbook (openpyxl) of what p6_export_dashboard gathered, the data rows written
     per sheet and the 7 card values ({card, value, detail}, dates as YYYY-MM-DD). Sheets in DASH_SHEETS
@@ -381,10 +556,9 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     from openpyxl.worksheet.page import PageMargins
 
     DATE, DAYS, SIGNED, PCT = "dd-mmm-yy", "0.0", "+0.0;-0.0;0.0", '0.0"%"'
-    near, rd, st, hc, sm = d["near"], d["rd"], d["state"], d["hc"], d["summary"]
-    dd = _db_dt(rd["project"]["last_recalc_date"])
-    lsd = _db_dt(rd["project"]["last_schedule_date"])
-    bname = rd["baseline"]["proj_short_name"] if rd["baseline"] else None
+    near, rd, st = d["near"], d["rd"], d["state"]
+    m_ = _dash_model(d)
+    dd, lsd, bname = m_["dd"], m_["lsd"], m_["bname"]
     counts: dict[str, int] = {}
     fills: dict[str, Any] = {}
     wb = Workbook()
@@ -400,16 +574,8 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     head, accent = brand["primary"], brand["accent"]  # headers, sidebar and dark bars; S-curve actual line
     head_ink = _ink_on(head)
     sheets[DASH_SHEETS[0]].sheet_properties.tabColor = head
-    crit, acts, ms = d["crit"], rd["acts"], rd["milestones"]
-
-    def fclass(tf: Optional[float]) -> Optional[str]:
-        return None if tf is None else "neg" if tf < 0 else "near" if tf <= near else "ok"
-
-    def late(v: Optional[float]) -> str:  # a slip in working days against the baseline
-        return "No baseline" if v is None else "Delayed" if v > near else "At risk" if v > 0 else "On track"
-
-    def act_status(a: Mapping) -> str:  # Completed, Critical (project definition), else by the slip
-        return "Completed" if a["status_code"] == "TK_Complete" else "Critical" if a["task_code"] in crit else late(a["slip_d"])
+    acts, ms = rd["acts"], rd["milestones"]
+    fclass, act_status = m_["fclass"], m_["act_status"]
 
     def fill(color: str):
         if color not in fills:
@@ -538,8 +704,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     def row_px(height: Optional[float]) -> int:  # pixels of a row of that height in points (Excel rounds down)
         return int((height or 15) * 4 / 3 + 1e-9)
 
-    def act_label(code: str, name: Optional[str]) -> str:
-        return f"{code} - {name or ''}".rstrip(" -")
+    act_label = _act_label
 
     def pill(ws, r: int, c: int, status: str) -> None:  # a status as colored text on its tint
         bg, fg = DASH_PILL.get(status, DASH_PILL["Completed"])
@@ -592,19 +757,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
 
     # ---- Critical Path: P6 float paths (path 1 = most critical), a bold line between paths
     ws = sheets["Critical Path"]
-    fp = sorted((a for a in acts if a["float_path"] is not None and a["task_type"] not in ("TT_LOE", "TT_WBS")),
-                key=lambda a: (a["float_path"], a["float_path_order"] or 0, a["task_code"]))
-    if fp:
-        groups = [(f"Path {k}", list(g)) for k, g in itertools.groupby(fp, key=lambda a: a["float_path"])]
-        cp_how = (f"the {len(groups)} float paths P6 calculated at the last F9 (path 1 = most critical), each in P6's "
-                  "order (float_path_order)")
-    else:
-        near_rows = sorted((a for a in acts if a["status_code"] != "TK_Complete" and a["task_type"] not in ("TT_LOE", "TT_WBS")
-                            and a["tf_d"] is not None and a["tf_d"] <= near),
-                           key=lambda a: (a["tf_d"], a["start"] or datetime.max, a["task_code"]))
-        groups = [(f"TF {k:g} d", list(g)) for k, g in itertools.groupby(near_rows, key=lambda a: a["tf_d"])]
-        cp_how = (f"no float paths are stored (enable multiple float paths in the P6 schedule options), so it lists the "
-                  f"open activities with total float up to {near:g} d, grouped by total float value")
+    fp, groups = m_["fp"], m_["groups"]
     top(ws, "Critical Path")  # how the paths were chosen: the Reports notes
     labels = ["Path", "Order", "Activity ID", "Activity Name", "WBS", "P6 status", "Start", "Finish", "BL Finish",
               "Slip (wd)", "Remaining (d)", "Total float (d)", "Status"]
@@ -635,89 +788,29 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     counts["Critical Path"] = r - 5
 
     # ---- Reports: schedule quality (DCMA 14), about
-    ws, chk = sheets["Reports"], hc["checks"]
+    ws = sheets["Reports"]
     top(ws, "Reports","Schedule quality (DCMA 14) and the sources, settings and definitions of this dashboard.")
     section(ws, 4, 1, 6, "Schedule quality (DCMA 14)")
     header(ws, 5, 1, ["Check", "Result", "Count", "Of", "Value", "Threshold"], [44, 16, 12, 12, 12, 14])
-    qrows = [k for k in DCMA_CHECKS if k in chk and k not in HC_UNSCORED] + (["key_dates"] if "key_dates" in chk else [])
-    for i, k in enumerate(qrows):
-        c, rule = chk[k], DCMA_CHECKS.get(k, (None, None))[1]
-        ratio = rule == "ratio"
-        thr = c.get("threshold")
-        thr_txt = "" if thr is None or rule is None else ("<= " if rule == "max" else ">= ") + (f"{thr:g}" if ratio else f"{thr:g} %")
-        res = "Information" if k == "key_dates" else {True: "Pass", False: "Fail", None: "Not evaluated"}[c.get("pass")]
-        vals = [DCMA_LABELS.get(k, k), res, c.get("count"), c.get("denominator"), c.get("value") if ratio else c.get("pct"),
-                thr_txt]
-        for j, (v, f) in enumerate(zip(vals, (None, None, "#,##0", "#,##0", "0.00" if ratio else '0.00"%"', None), strict=False)):
+    for i, q in enumerate(m_["dcma"]):
+        res = q["result"]
+        vals = [q["label"], res, q["count"], q["of"], q["value"], q["threshold"]]
+        for j, (v, f) in enumerate(zip(vals, (None, None, "#,##0", "#,##0", "0.00" if q["ratio"] else '0.00"%"', None),
+                                       strict=False)):
             put(ws, 6 + i, 1 + j, v, fmt=f, size=9, h="center" if j in (1, 5) else None)
         styled(ws.cell(6 + i, 2), "fill", fill(DASH_TINT["pass" if res == "Pass" else "fail" if res == "Fail" else "na"]))
-    counts["Reports"] = len(qrows)
-    r = 6 + len(qrows) + 1
+    counts["Reports"] = len(m_["dcma"])
+    r = 6 + len(m_["dcma"]) + 1
     section(ws, r, 1, 6, "About this dashboard")
     cv = d["curve"]
-    cvb = cv and cv["baseline"]
-    facts = [("Project", d["project"]), ("Project name", d["name"]), ("Company", brand["company"]),
-             ("Prepared by", d["prepared_by"]), ("Revision", d["revision"]), ("Database file", d["db"]),
-             ("Project calendar", rd["calendar"]), ("Data date", dd), ("Last schedule run (F9)", lsd),
-             ("Edited since the last F9", "Yes: open P6 and press F9, then export again" if st["stale"] else "No"),
-             ("Baseline", f"{bname} ({'baseline=' if d['baseline_arg'] else 'project baseline'}), {d['baseline_dates']} dates"
-              if bname else "None: set a project baseline in P6 or pass baseline="),
-             ("Critical", sm["critical"]["definition"]), ("Delayed and at risk", f"more than {near:g} / up to {near:g} "
-                                                                                  "working days after the baseline finish"),
-             ("S-curve", f"{cv['measure']['kind']} per {cv['period']}" + (f", baseline {cvb['project']}" if cvb else "")
-              if cv else "not drawn"),
-             ("DCMA thresholds", hc["threshold_source"]),
-             *([("Trend", f"{len(trend['rows'])} updates, data dates {trend['rows'][0]['data_date'][:10]} to "
-                          f"{trend['rows'][-1]['data_date'][:10]}: " + ", ".join(u["project"] for u in trend["rows"]))]
-               if trend else []),
-             ("Generated", d["now"]), ("Server version", SERVER_VERSION)]
+    facts = m_["facts"]
     r += 1
     for i, (k, v) in enumerate(facts):
         put(ws, r + i, 1, k, bold=True, size=9)
         merged(ws, r + i, 2, 6, v, fmt="dd-mmm-yyyy hh:mm" if isinstance(v, datetime) else None, size=9, h="left")
     r += len(facts) + 1
     put(ws, r, 1, "Definitions and notes", bold=True, size=11)
-    notes = [
-        "Dates, float and the critical path are those of the last F9 in P6; changes made after it show only once P6 "
-        "reschedules.",
-        f"Slip and variance: working days between the baseline date and the forecast or actual date, on the project "
-        f"calendar ({rd['calendar'] or 'none'}) for the project figures and on each activity's or milestone's own calendar "
-        "otherwise, as P6 variance columns.",
-        f"Status: Critical = the project's critical definition; Delayed = open and more than {near:g} working days later "
-        f"than the baseline finish; At risk = later by up to {near:g}; On track = not later.",
-        "Remaining duration (card): working days of the project calendar from the data date to the forecast finish.",
-        f"Schedule Overview: every activity of the last F9 ({len(acts):,}" + (f", the first {DASH_ACT_CAP:,} listed"
-        if len(acts) > DASH_ACT_CAP else "") + f") under a band per WBS in P6 order; it opens folded to the WBS bands of "
-        f"level {DASH_SO_LEVEL} (outline buttons on the left show the activities). Baseline dates of the same Activity "
-        "ID; % complete by each activity's percent complete type; labor units as stored; original and remaining "
-        "durations in days of the activity calendar, actual duration in working days to the actual finish or data date.",
-        "Schedule Overview WBS bands: earliest start and latest finish of their activities (actual finish once all are "
-        "completed), summed labor units, % complete = actual / (actual + remaining) labor units, else the duration %; "
-        "original duration from the earliest planned start to the latest planned finish, remaining from the data date "
-        "(or the earliest open start) to the latest open finish, actual from the earliest actual start to the data date "
-        "(or the last actual finish), in working days of the project calendar.",
-        f"Critical Path sheet: {cp_how}. A bold line separates the paths. Slip against the baseline finish in working "
-        "days of the activity calendar; total float in days.",
-        "DCMA checks: open activities = not completed, LOE and WBS summary left out; the relationship checks count the "
-        "links whose successor is open.",
-        "WBS Progress and Level 2 Progress (dashboard): units % complete = actual / (actual + remaining) labor and "
-        "nonlabor units; baseline planned % = baseline assignments of the activities with the same Activity ID, spread "
-        "linearly between their planned dates, at the data date.",
-        "Finish Variance by WBS (dashboard): working days of the project calendar from the latest baseline finish to "
-        "the latest finish of the level 1 WBS's activities; colored by the status rule above (gray: all completed).",
-        "S-curve: quantities are spread linearly over calendar time between the assignment dates (P6 spreads over "
-        "working time and resource curves) and the actual curve is rebuilt from the actual dates, so only the values at "
-        "the data date are exact. Earned value = budget x activity % complete (its percent complete type).",
-        *([f"Trend sheet: one row per update of trend=, ordered by data date, each from its own last F9: scheduled "
-           "finish and must finish date; the finish against the must finish date, the first and the previous update "
-           "and the update's baseline in working days of the update's project calendar; units % complete, baseline "
-           "planned units % at the data date and SPI (units) as the cards; critical activities (project definition), "
-           f"near critical (open, not critical, total float up to {near:g} d), negative float, minimum and median total "
-           "float of open activities; the DCMA weighted score with its failed checks and BEI; activities and links added "
-           "and removed and durations cut since the previous update (activities by Activity ID). Charts: forecast "
-           "finish and must finish, then units % complete, baseline planned % and SPI (right axis) per data date. "
-           "Milestones: those in every update (or milestones=), dates actual (A) else forecast."] if trend else []),
-        *d["warnings"]]
+    notes = m_["notes"]
     for i, n in enumerate(notes):
         put(ws, r + 1 + i, 1, "Warning" if i >= len(notes) - len(d["warnings"]) else None, size=9, bold=True,
             color=DASH_FLOAT["neg"], valign="top")
@@ -792,37 +885,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
             "again.", bold=True, size=9, color=DASH_FLOAT["neg"])
 
     # cards
-    pc, bl, cr = sm["percent_complete"], sm["baseline"], sm["critical"]
-    kpi, ms_open = rd["kpi"], [m for m in ms if m["status_code"] != "TK_Complete" and m["variance_d"] is not None]
-    real = [a for a in acts if a["task_type"] not in ("TT_LOE", "TT_WBS")]
-    open_real = [a for a in real if a["status_code"] != "TK_Complete"]
-    n_delayed = sum(1 for a in open_real if late(a["slip_d"]) == "Delayed")
-    n_risk = sum(1 for a in open_real if late(a["slip_d"]) == "At risk")
-    plan = bl.get("planned_units_pct_at_data_date")
-    td = cv["to_date"] if cv else None
-    sv = 100 * td["variance"] / td["baseline_planned"] if td and td["baseline_planned"] else None
-    thr_d = cr.get("threshold_d")
-    crit_sub = ("On the longest path (project setting)" if thr_d is None
-                else f"Total float <= {thr_d:g} d (project setting)")
-    bfin, vb, rem = rd["bl_finish"], kpi["vs_baseline_d"], kpi["remaining_d"]
-    n_late = sum(1 for m in ms_open if m["variance_d"] > 0)
-    cards = [
-        ("◔", "Overall Progress", pc["primary_pct"], '0.00"%"',
-         f"Planned: {plan:.2f}%  |  Variance: {pc['primary_pct'] - plan:+.2f}%" if plan is not None and pc["primary_pct"]
-         is not None else "No baseline plan at the data date", "0072B2", pc["primary_pct"]),
-        ("◎", "Critical Activities", cr["critical"], "#,##0", crit_sub, DASH_FLOAT["neg"], None),
-        ("◷", "Delayed Activities", n_delayed if bname else None, "#,##0",
-         f"Behind baseline by over {near:g} wd; {n_risk:,} at risk" if bname else "No baseline", DASH_FLOAT["near"], None),
-        ("Δ", "Schedule Variance", sv, '+0.0"%";-0.0"%";0.0"%"',
-         f"Earned vs baseline planned (SPI {td['spi']:.2f})" if sv is not None else "Needs a baseline with resources",
-         "7B61C9", None),
-        ("⚑", "Forecast Completion", _db_dt(rd["project"]["scd_end_date"]), DATE,
-         f"Baseline: {bfin:%d %b %Y} ({vb:+.1f} wd)" if bfin and vb is not None else "No baseline", "009E73", None),
-        ("▸", "Remaining Duration", rem, '0" d"' if rem is None or float(rem).is_integer() else '0.0" d"',
-         "Working days to the forecast finish", head, None),
-        ("◆", "Milestones Late", n_late if ms_open else None, "0",
-         f"of {len(ms_open)} open milestones with a baseline" if ms_open else "No open milestone with a baseline",
-         DASH_FLOAT["neg"] if n_late else DASH_GOOD, None)]
+    cards = m_["cards"]
     for k, (glyph, title, value, fmt, sub, color, bar) in enumerate(cards):
         c0_ = col(4 * k)
         merged(ws, 5, c0_, c0_ + 2, None, indent=1)  # the card's symbol in its color, then the title
@@ -838,9 +901,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
                 start_type="num", start_value=0, end_type="num", end_value=100, color=color, showValue=False))
     for rr, hh in ((5, 20), (6, 18), (7, 18), (8, 30), (9, 8)):
         ws.row_dimensions[rr].height = hh
-    card_values = [{"card": title, "value": value.strftime("%Y-%m-%d") if isinstance(value, datetime)
-                    else round(value, 2) if isinstance(value, float) else value, "text": _xl_shown(value, fmt),
-                    "detail": sub} for _, title, value, fmt, sub, _, _ in cards]
+    card_values = m_["card_values"]
 
     def rows_cm(r0: int, r1: int) -> float:  # height of rows r0 to r1, less a margin, in cm
         return sum(row_px(ws.row_dimensions[rr].height) for rr in range(r0, r1 + 1)) / 37.8 - 0.4
@@ -848,13 +909,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     def cols_cm(k0: int, k1: int) -> float:  # width of grid columns k0 to k1, less a margin, in cm
         return sum(col_px(ws.column_dimensions[letter(col(k))].width or 8.43) for k in range(k0, k1 + 1)) / 37.8 - 0.4
 
-    def wlabel(w: Mapping) -> str:  # a WBS on a chart axis: its code (relative to the project) and name
-        return (f"{w['code']}. {w['name']}" if w["depth"] == 1 else f"{w['code']} {w['name']}")[:40]
-
-    def pick(level: int) -> tuple[list, int]:  # WBS of a level with units in P6 order; past the cap, the most budget
-        all_ = [w for w in rd["rows"] if w["depth"] == level and w["units_pct"] is not None]
-        keep = {w["wbs_id"] for w in sorted(all_, key=lambda w: (-(w["budget_units"] or 0), w["code"]))[:DASH_WBS_BARS]}
-        return [w for w in all_ if w["wbs_id"] in keep], len(all_)
+    wlabel = _wbs_label
 
     def bar_chart(cats: int, c0_: int, series: Sequence[tuple[int, str]]) -> Any:
         """Horizontal bars of the helper rows 2 to cats + 1: categories in column c0_, a series (title in row 1)
@@ -922,11 +977,11 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         merged(ws, 13, col(0), col(10), f"Not drawn: {d['curve_error']}", color=DASH_MUTED, wrap=True)
     box(11, 27, 12, 18)
     panel_title(11, 12, "Finish Variance by WBS")
-    fv = [w for w in rd["rows"] if w["depth"] == 1 and w["finish_var_d"] is not None][:DASH_WBS_BARS]
+    fv = m_["fv"]
     if fv:  # working days from the latest baseline finish to the latest finish of each level 1 WBS
         put(ws, 1, hc0 + 3, "WBS", size=8)
         put(ws, 1, hc0 + 4, "Finish variance (wd)", size=8)
-        tone = [DASH_STATUS["Completed" if w["all_done"] else late(w["finish_var_d"])] for w in reversed(fv)]
+        tone = list(reversed(m_["fv_tone"]))
         for i, w in enumerate(reversed(fv)):
             put(ws, 2 + i, hc0 + 3, wlabel(w), size=8)
             put(ws, 2 + i, hc0 + 4, w["finish_var_d"], fmt=SIGNED, size=8)
@@ -949,7 +1004,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         merged(ws, 13, col(12), col(18), "Needs a baseline: no level 1 WBS has a baseline finish." if bname
                else "No baseline: the finish variance needs one.", size=9, color=DASH_MUTED, indent=1, wrap=True)
     box(11, 27, 20, 26)
-    l1, n_l1 = pick(1)
+    l1, n_l1 = m_["l1"], m_["n_l1"]
     panel_title(11, 20, "WBS Progress" + (f" ({len(l1)} of {n_l1}, by budget units)" if n_l1 > len(l1) else ""))
     if l1:
         placed.append((progress_chart(l1, hc0, per_bar(12, 27, len(l1)) >= 40), 12, col(20),
@@ -965,12 +1020,10 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
     for a, b, lab in ((0, 4, "Milestone"), (5, 6, "Baseline"), (7, 8, "Forecast"), (9, 10, "Status")):
         merged(ws, 30, col(a), col(b), lab, bold=True, size=9, color=DASH_MUTED, bg="F7F8FA", indent=1 if a == 0 else 0,
                h=None if a == 0 else "center")
-    shown_ms = ms if len(ms) <= DASH_PANEL_MILESTONES else sorted(
-        ([m for m in ms if m["status_code"] != "TK_Complete"] + [m for m in ms if m["status_code"] == "TK_Complete"])
-        [:DASH_PANEL_MILESTONES], key=lambda m: (m["date"] or datetime.max, m["task_code"]))
+    shown_ms = m_["shown_ms"]
     for i, m in enumerate(shown_ms):
         rr = 31 + i
-        status = "Completed" if m["status_code"] == "TK_Complete" else late(m["variance_d"])
+        status = m_["ms_status"][i]
         merged(ws, rr, col(0), col(4), act_label(m["task_code"], m["task_name"]), size=9, indent=1, wrap=True, h="left")
         merged(ws, rr, col(5), col(6), m["baseline"], fmt=DATE, size=9, h="center")
         merged(ws, rr, col(7), col(8), m["date"], fmt=DATE, size=9, h="center")
@@ -985,7 +1038,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
         merged(ws, 31 + len(shown_ms), col(0), col(10), f"{len(ms) - len(shown_ms)} more milestones not shown.", size=8,
                color=DASH_MUTED, indent=1)
     box(29, 42, 12, 26)
-    l2, n_l2 = pick(2)
+    l2, n_l2 = m_["l2"], m_["n_l2"]
     panel_title(29, 12, "Level 2 Progress" + (f" ({len(l2)} of {n_l2}, by budget units)" if n_l2 > len(l2) else ""))
     if l2:
         placed.append((progress_chart(l2, hc0 + 5, per_bar(30, 42, len(l2)) >= 40), 30, col(12),
@@ -996,9 +1049,7 @@ def _dash_book(d: dict) -> tuple[Any, dict, list]:
 
     # panel row 3: critical and delayed activities (rows 44 to 58)
     box(44, 58, 0, 26)
-    flagged = [a for a in open_real if a["task_code"] in crit or late(a["slip_d"]) == "Delayed"]
-    flagged.sort(key=lambda a: (a["task_code"] not in crit, (a["tf_d"] or 0) if a["task_code"] in crit
-                                else -(a["slip_d"] or 0), a["start"] or datetime.max, a["task_code"]))
+    flagged = m_["flagged"]
     panel_title(44, 0, "Critical & Delayed Activities")
     put(ws, 44, col(26), "Full lists on the Schedule Overview and Critical Path sheets", size=8, color=DASH_MUTED, h="right")
     cols = ((0, 1, "ID"), (2, 3, "WBS"), (4, 11, "Activity Name"), (12, 13, "Start (BL)"), (14, 15, "Finish (BL)"),

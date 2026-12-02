@@ -5,6 +5,18 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Added
+
+- Word exports (plan F8): `p6_export_dashboard` writes the dashboard as a Word document when the path ends with
+  `.docx`: an A4 portrait report of the same cards and values as the workbook, with native Word charts (S-curve,
+  finish variance by WBS, WBS and level 2 progress, the trend charts with `trend=`; Edit Data in Word opens their
+  numbers), milestones, critical and delayed activities, float paths, DCMA 14 and the definitions. New tool
+  `p6_export_report` (83 tools): a report written in Markdown, such as a skill's review, as a Word document with
+  headings, lists, tables, quotes, code and links; `title`, `project`, `prepared_by`, `revision`, `company`,
+  `colors`. Both take `template=`, your own .docx or .dotx (styles, header, footer and page setup kept); remote
+  clients get them as one-time downloads (`file_name` ending with `.docx` for the dashboard) without `template`.
+  New dependency python-docx (with lxml, about 11 MB in the build); `p6_diagnose` reports its version.
+
 ### Fixed
 
 - CPM engine (engine version 24, was 23), measured on about 90 real schedules exported from P6 15.2 to 25.12:

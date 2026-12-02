@@ -3,7 +3,8 @@
 A remote client (claude.ai, ChatGPT) cannot name a folder of this PC, and the user's browser cannot reach one. With
 the remote switch remote_allow_files (off by default):
 
-- Downloads: p6_export_xer, p6_export_dashboard and p6_export_lookahead, called remotely, write into a private folder
+- Downloads: p6_export_xer, p6_export_dashboard (.xlsx, or .docx when file_name ends so), p6_export_lookahead and
+  p6_export_report (.docx), called remotely, write into a private folder
   of the connection (remote\\files\\<grant digest>\\<file id>\\<name> under %LOCALAPPDATA%\\P6MCP) and return
   download_url = https://<public host>/files/<token>. GET shows a page with a Download button (no side effect: a
   link preview or a prefetch never spends the link); POST sends the file once (attachment, no caching), then the
@@ -56,8 +57,10 @@ TOKEN_BYTES = 32  # 256-bit link tokens
 UPLOAD_TOOL = "p6_remote_upload_link"
 UPLOAD_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
 CONTENT_TYPES = {".xer": "application/octet-stream",
-                 ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
-DEFAULT_SUFFIX = {"p6_export_xer": "", "p6_export_dashboard": "_dashboard", "p6_export_lookahead": "_lookahead"}
+                 ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                 ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+DEFAULT_SUFFIX = {"p6_export_xer": "", "p6_export_dashboard": "_dashboard", "p6_export_lookahead": "_lookahead",
+                  "p6_export_report": "_report"}
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
@@ -144,7 +147,8 @@ class Handoff:
     # ------------------------------------------------------------- downloads
     def new_download(self, grant: str, tool: str, file_name: Optional[str], project: Optional[str]) -> tuple[str, str]:
         """(file id, local path) of a new export of this connection; the tool writes the file there."""
-        ext = policy.REMOTE_DOWNLOAD_TOOLS[tool]
+        exts = policy.REMOTE_DOWNLOAD_TOOLS[tool]
+        ext = next((e for e in exts if isinstance(file_name, str) and file_name.strip().lower().endswith(e)), exts[0])
         if file_name is not None and (not isinstance(file_name, str) or re.search(r"[\\/:]", file_name)
                                       or file_name.strip().strip(".") == ""):
             raise ValueError(_t(FILE_NAME_BAD, ext=ext))
