@@ -1089,6 +1089,40 @@ def _whatif_assumptions(base: _Cpm, trial: _Cpm, before: dict, r1: dict, trace: 
             "note": _t("Flags only: none of them stops the run. They mark what a reviewer would question.")}
 
 
+FRAGNET_ITEM_KEYS = ("calendar", "constraint", "constraint_date")  # copied as they are from add_activity edits
+
+
+def _fragnet_items(edits, acts: list) -> list[dict]:
+    """The fragnet as p6_add_activities items, to write what was analysed (the fragnet-insert skill): one item per
+    add_activity edit, in order (task_code, task_name, type, original_days except for milestones, wbs as the
+    engine resolved it, calendar and constraint as given), and each add_link edit that touches a new activity as a
+    predecessor of its successor when that one is new, else as a successor of its new predecessor (rel_type,
+    lag_days). Edits on existing activities only (durations, constraints, other links) are not part of it."""
+    wbs = {a["task_code"]: a["wbs_code"] for a in acts}
+    new: dict = {}
+    for e in edits:
+        if e.get("op") != "add_activity":
+            continue
+        typ = e.get("task_type") or "task"
+        it = {"task_code": e["task_code"], "task_name": e["task_name"], "type": typ}
+        if typ not in ("start_milestone", "finish_milestone") and e.get("original_days") is not None:
+            it["original_days"] = e["original_days"]
+        if wbs.get(e["task_code"]):
+            it["wbs"] = wbs[e["task_code"]]
+        it.update({k: e[k] for k in FRAGNET_ITEM_KEYS if e.get(k) is not None})
+        new[e["task_code"]] = it
+    for e in edits:
+        if e.get("op") != "add_link":
+            continue
+        p, s = e.get("predecessor_code"), e.get("successor_code")
+        link = {"rel_type": e.get("rel_type") or "FS", "lag_days": e.get("lag_days") or 0}
+        if s in new:
+            new[s].setdefault("predecessors", []).append({"task_code": p, **link})
+        elif p in new:
+            new[p].setdefault("successors", []).append({"task_code": s, **link})
+    return list(new.values())
+
+
 def _fragnet_impact(base: _Cpm, trial: _Cpm, before: dict, fin_before: Optional[datetime], r1: dict, d1: dict,
                     crit_a: Callable, milestones: Optional[list], basis: str) -> dict:
     """The fragnet block of p6_schedule_whatif (time impact analysis): the fragnet activities with the engine's dates
