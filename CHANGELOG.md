@@ -5,6 +5,18 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Fixed
+
+- CPM engine (engine version 24, was 23), measured on about 90 real schedules exported from P6 15.2 to 25.12:
+  a finish bound that ends a work period of its own calendar (an FF from a 7-day predecessor finishing on the
+  successor's day off, an FF lag ending after the successor's day ends) now finishes the successor at the end of
+  its previous period, as P6 does, instead of its next work start; the difference spread to successors and late
+  dates. Multiple float paths follow P6 on ties: free float paths start from the latest early finish (path 1 is
+  the longest path), a path goes on through a predecessor no path holds yet when it drives as much as one
+  already traced, and the next path starts from the later of two equally driving activities. `p6_cpm_validate`
+  now matches the last F9 on more real updates, so `p6_schedule_whatif` and the DCMA critical path test trust
+  them; stored health snapshots record the new engine version.
+
 ## [4.1.0] - 2026-12-02
 
 4.1 "Baselines and resources": baselines in the database, resource and assignment writes, bulk edits by filter,

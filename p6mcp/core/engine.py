@@ -427,7 +427,7 @@ def _transitive(net: _Net) -> dict[int, str]:
 
 # ----------------------------------------------------------------- CPM engine (read-only what-if)
 # Forward and backward pass of one project in memory, from the data as stored (nothing is written). Its rules are
-# measured against P6 25.12 F9 results (ENGINE_VERSION 23)
+# measured against P6 25.12 F9 results (ENGINE_VERSION 24)
 # on 107 parity cases plus anonymized real projects (0 differences on every compared field; oracle test:
 # test_p6_engine_parity.py). Durations and lags are whole minutes (hours x 60, rounded half to even).
 #   * every status is placed (retained logic): a completed activity sits at the latest of the data date and
@@ -438,8 +438,10 @@ def _transitive(net: _Net) -> dict[int, str]:
 #     flags Y) ignore the predecessors of an in-progress activity forward; progress override alone also drops
 #     those links backward; actual dates bound FS/SS links into an in-progress activity from its actual start.
 #   * a not started activity starts no earlier than the project planned start, an in-progress one no earlier
-#     than its resume date; link finish bounds are laid on the activity calendar (kept when work runs just
-#     before them, else the next work start); late start bounds kept inside a period, else the previous end.
+#     than its resume date; link finish bounds are laid on the activity calendar: one that ends a work period
+#     of its own calendar (the predecessor's, or the lag calendar for a lagged link) is kept in work time, else
+#     moved back to the previous work end; any other is kept when work runs just before it, else moved to the
+#     next work start; late start bounds kept inside a period, else the previous end.
 #   * open ends (and every late finish) are bounded by the must finish by date when set, else the project
 #     early finish; sched_open_critical_flag makes an activity without successor finish late at its early
 #     finish. Constraints as P6 25.12 lays them (forward: not started activities only; mandatory pairs).
@@ -447,7 +449,10 @@ def _transitive(net: _Net) -> dict[int, str]:
 #     predecessors); WBS summary spans its node and every node below; resource dependent activities with
 #     driving assignments are laid on their resources' calendars; assignment lag on task dependent SS/SF.
 #   * total float per sched_float_type (FT_FF finish, FT_SS start, FT_Min the smaller); free float, longest
-#     path, multiple float paths, remaining and planned dates as F9 writes them.
+#     path, multiple float paths, remaining and planned dates as F9 writes them. Float paths: total float mode
+#     starts from the lowest total float, free float mode from the latest early finish (the longest path);
+#     a path follows its most driving link back, an activity no path holds yet among links as driving; the
+#     next path starts from the most driving link into the paths so far, the later activity first on a tie.
 # Not modelled: resource leveling. Links to other projects use the other activity's stored dates.
 
 CPM_TOL = timedelta(minutes=1)  # dates equal within a minute
@@ -456,7 +461,9 @@ CPM_TRUST = 0.99  # match rate on open activities needed to trust what-if result
 # Version of the engine's date, calendar and float semantics: bump it whenever a rule above changes what the
 # engine computes (returned by p6_cpm_validate, p6_schedule_whatif, p6_schedule_risk, stored in health snapshots).
 # 23: the rules measured on the P6 25.12 parity cases (tests/parity).
-ENGINE_VERSION = 23
+# 24: finish bounds that end a work period laid back on the successor's calendar, float path order on ties
+#     (measured on real P6 15.2 to 25.12 schedules).
+ENGINE_VERSION = 24
 _NEG, _POS = datetime.min, datetime.max  # no bound (forward, backward)
 _DT_EPOCH = datetime(1899, 12, 30)
 _CS_START = {"CS_MSO", "CS_MSOA", "CS_MSOB", "CS_MANDSTART"}  # constraints of the start (a finish milestone ignores them)
@@ -521,6 +528,20 @@ def _shift_lag(cal, dt: datetime, lag_h: float) -> datetime:
 def _fbo(cal, b: datetime) -> datetime:
     """A finish bound laid on cal: kept when work runs just before it, else the next work start."""
     return b if cal.prev_work_end(b) == b else cal.next_work_start(b)
+
+
+def _fbz(cal, b: datetime) -> datetime:
+    """A finish bound that ends a work period of its own calendar, laid on the successor's calendar: kept in
+    work time, else the previous work end. P6 finishes the successor at the end of its last period, not at its
+    next work start (real schedules: an FF from a 7-day predecessor ending on the successor's day off, an FF
+    lag ending at 17:00 on the lag calendar for a successor whose day ends at 16:00). A bound inside a period
+    of its own calendar (24-hour lag calendar) takes _fbo."""
+    return b if cal.is_work_time(b) else cal.prev_work_end(b)
+
+
+def _ends(cal, b: datetime) -> bool:
+    """b ends a work period of cal (work runs up to b and stops there)."""
+    return not cal.is_work_time(b) and cal.prev_work_end(b) == b
 
 
 def _sbo(cal, b: datetime) -> datetime:
@@ -917,6 +938,7 @@ class _Cpm:
             d = T[n]
             st, ty = d["status_code"], d["task_type"]
             sb = lfb = fb = None
+            time = self._time(d)
             if not self._ignores(d):
                 for e in plan["by_s"].get(n, ()):
                     r = res[e[0]["pred"]]
@@ -926,8 +948,11 @@ class _Cpm:
                     if e[7]:
                         if sb is None or b > sb:
                             sb = b
-                    elif lfb is None or b > lfb:
-                        lfb = b
+                    else:
+                        if _ends(e[1] if e[4] and not e[5] else self._time(T[e[0]["pred"]]), b):
+                            b = _fbz(time, b)
+                        if lfb is None or b > lfb:
+                            lfb = b
                 for e in plan["ext_p"].get(n, ()):
                     a = e["ef"] if LINK_FROM[e["type"]] == "f" else e["es"]
                     if a is None:
@@ -936,8 +961,7 @@ class _Cpm:
                     if LINK_TO[e["type"]] == "s":
                         sb = _mx(sb, b)
                     else:
-                        lfb = _mx(lfb, b)
-            time = self._time(d)
+                        lfb = _mx(lfb, _fbz(time, b) if _ends(e["lc"], b) else b)
             cmand, cs, cf = self._fwd_cstr(d, time, self._from_expect(d))
             if not cmand:
                 sb, fb = _mx(sb, cs), _mx(fb, cf)
@@ -1031,7 +1055,11 @@ class _Cpm:
                 b = self._lbound(e, res, "es", "ef")
                 if b is None:
                     continue
-                laid = _fbo(time, b) if how == "finish" else b
+                if how == "finish":
+                    own = e[1] if e[4] and not e[5] else self._time(self.t[e[0]["pred"]])
+                    laid = _fbo(time, _fbz(time, b) if _ends(own, b) else b)
+                else:
+                    laid = b
                 if abs(laid - date) <= CPM_TOL or (to_ws and time.next_work_start(laid) == date):
                     out.append(e[0]["pred"])
         return tuple(out)
@@ -1363,11 +1391,17 @@ class _Cpm:
             to = (rs["ls"] if total else rs["es"]) if LINK_TO[lk["type"]] == "s" else (rs["lf"] if total else rs["ef"])
             fl[e[3]] = None if frm is None or to is None else _wm(self._time(T[p]), frm, _shift_lag(e[1], to, -e[2]))
         code = lambda n: T[n]["task_code"]  # noqa: E731
-        starts = sorted(pool, key=lambda a: (_h2m(res[a]["tf_h"]), -_mins(res[a]["ef"]), -_mins(res[a]["es"]), code(a)))
+        if total:
+            starts = sorted(pool, key=lambda a: (_h2m(res[a]["tf_h"]), -_mins(res[a]["ef"]), -_mins(res[a]["es"]), code(a)))
+        else:  # free float paths: path 1 is the longest path, from the latest early finish (real schedules)
+            starts = sorted(pool, key=lambda a: (-_mins(res[a]["ef"]), _h2m(res[a]["tf_h"]), -_mins(res[a]["es"]), code(a)))
         path, order, traced = {}, {}, {}
 
         def driving(a):
-            best = None
+            """The link a path follows back from a: the most driving one; among links as driving (same
+            relationship float) one to an activity no path holds yet (P6 25.12 on real schedules: parallel
+            chains into one activity each start a path of their own)."""
+            best = free = None
             for e in plan["by_s"].get(a, ()):
                 p, f = e[0]["pred"], fl[e[3]]
                 if (p not in pool and not done(p)) or f is None:
@@ -1375,7 +1409,13 @@ class _Cpm:
                 k = (f, -_mins(res[p]["ef"]), _mins(res[p]["es"]), code(p), e[3])
                 if best is None or k < best[0]:
                     best = (k, e)
-            return best[1] if best else None
+                if p not in traced and (free is None or k < free[0]):
+                    free = (k, e)
+            if best is None:
+                return None
+            if best[1][0]["pred"] in traced and free is not None and free[0][0] == best[0][0]:
+                return free[1]
+            return best[1]
         frontier: list = []
         mx = self.fp["max"] if self.fp["limit"] else float("inf")
         nxt, number = 0, 0
@@ -1410,7 +1450,8 @@ class _Cpm:
                 for e in plan["by_s"].get(a, ()):
                     p = e[0]["pred"]
                     if p in pool and p not in traced and fl[e[3]] is not None:
-                        heapq.heappush(frontier, (fl[e[3]], path[a], -order[a], code(p), e[3], p))
+                        heapq.heappush(frontier, (fl[e[3]], path[a], -order[a], -_mins(res[p]["ef"]),
+                                                  -_mins(res[p]["es"]), code(p), e[3], p))
         return path, order
 
     def finish(self, res: dict) -> tuple[Optional[dict], datetime]:
