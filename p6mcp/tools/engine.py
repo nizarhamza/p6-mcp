@@ -21,7 +21,7 @@ from p6mcp.core.read import _critical_clause
 from p6mcp.core.engine import _cpm_load, _cpm_run, CPM_TF_TOL_H, CPM_TOL, CPM_TRUST, ENGINE_VERSION, _net_load
 from p6mcp.core.analysis import HC_UNSCORED
 from p6mcp.core.explain import (
-    _cpm_compare, _cpm_context, _dcma_brief, _dcma_memory, _finish_ties, _fragnet_ctx, _fragnet_impact,
+    _cpm_compare, _cpm_context, _dcma_brief, _dcma_memory, _finish_ties, _fragnet_ctx, _fragnet_impact, _fragnet_items,
     _project_context, _stale_f9, _stale_view, _whatif_apply, _whatif_assumptions, WHATIF_CAVEAT, WHATIF_CUT_PCT,
 )
 from p6mcp.core.risk import (
@@ -166,8 +166,9 @@ def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: Compa
     engine match rate (trusted at 0.99); assumptions a reviewer would question (duration cuts above max_cut_pct,
     open ends, hard constraints, negative lags, SS zero lag, near critical within near_critical_days, finish
     convergence; DCMA checks before and after unless dcma=False); caveat. add_activity edits make a fragnet (time
-    impact analysis): fragnet {activities, impact, driving_path}. explain=True adds reference: the definition of
-    every output. Changes for real: the write tools, then F9 in P6."""
+    impact analysis): fragnet {activities, impact, driving_path, insert_items: the fragnet as p6_add_activities
+    items, to write it once approved}. explain=True adds reference: the definition of every output. Changes for
+    real: the write tools, then F9 in P6."""
     if compare_to not in get_args(CompareTo):
         raise ValueError(_t("compare_to must be current or engine"))
     if not isinstance(edits, (list, tuple)) or not edits:
@@ -301,6 +302,7 @@ def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: Compa
         out["fragnet"] = _fragnet_impact(base, trial, before, fin_before, r1, d1, crit_a, milestones,
                                          _t("P6's last F9 as stored") if compare_to == "current"
                                          else _t("the engine on the unchanged network"))
+        out["fragnet"]["insert_items"] = _fragnet_items(edits, out["fragnet"]["activities"])
     out.update(project=project, edits=done, compare_to=compare_to,
                project_finish={"before": fin_before and _fmt_dt(fin_before), "after": _fmt_dt(fin_after),
                                "delta_cd": delta(fin_before, fin_after), "delta_wd": wd(fin_before, fin_after),

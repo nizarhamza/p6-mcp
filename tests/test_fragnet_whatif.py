@@ -185,3 +185,27 @@ def test_fragnet_ids_never_collide_and_temp_tables_hold_the_fragnet(p6, monkeypa
     d = whatif(p6, FRAGNET, compare_to="engine")["assumptions"]["dcma"]
     assert seen == [(0, True), (3, True)]
     assert d["after"]["critical_path_test"]["pass"] is True
+
+
+def test_insert_items_write_what_was_analysed(p6):
+    """fragnet.insert_items: the fragnet as p6_add_activities items (the fragnet-insert skill writes them after the
+    user's yes); applied, the new activities and links are the ones the what-if analysed."""
+    items = whatif(p6, FRAGNET)["fragnet"]["insert_items"]
+    assert items == [
+        {"task_code": "F100", "task_name": "Change order instruction", "type": "start_milestone", "wbs": "DEMO-A",
+         "constraint": "start_on_or_after", "constraint_date": "2026-03-16",
+         "predecessors": [{"task_code": "A1000", "rel_type": "FS", "lag_days": 0}]},
+        {"task_code": "F110", "task_name": "Redesign foundations", "type": "task", "original_days": 25,
+         "wbs": "DEMO-A.CON", "predecessors": [{"task_code": "F100", "rel_type": "FS", "lag_days": 0}]},
+        {"task_code": "F120", "task_name": "Redesign approved", "type": "finish_milestone", "wbs": "DEMO-A",
+         "predecessors": [{"task_code": "F110", "rel_type": "FS", "lag_days": 0}],
+         "successors": [{"task_code": "A1030", "rel_type": "FS", "lag_days": 0}]}]
+    res = p6.apply("p6_add_activities", project="DEMO-A", items=items)
+    assert res["applied"], res
+    rows = p6.sql("SELECT p.task_code, s.task_code, r.pred_type FROM TASKPRED r JOIN TASK s ON s.task_id = r.task_id "
+                  "JOIN TASK p ON p.task_id = r.pred_task_id WHERE p.task_code LIKE 'F1%' OR s.task_code LIKE 'F1%' "
+                  "ORDER BY 1, 2")
+    assert rows == [("A1000", "F100", "PR_FS"), ("F100", "F110", "PR_FS"), ("F110", "F120", "PR_FS"),
+                    ("F120", "A1030", "PR_FS")]
+    assert p6.sql("SELECT task_type, target_drtn_hr_cnt, cstr_type FROM TASK WHERE task_code = 'F110'") == [
+        ("TT_Task", 200.0, None)]

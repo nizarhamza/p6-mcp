@@ -7,6 +7,9 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Added
 
+- `p6_schedule_whatif`: the fragnet block gets `insert_items`, the fragnet as `p6_add_activities` items (new
+  activities with their type, duration, WBS as resolved, calendar, constraint, predecessors and successors), so
+  what a time impact analysis analysed can be written as it is once approved (the fragnet-insert skill).
 - Leveling check (plan F11): `p6_leveling_check` tells whether a project was leveled and how, read from the dates P6
   leaves (P6 stores no leveling date): remaining early dates later than the early dates when the early and late
   dates were preserved (P6's default), else early dates later than the logic, constraints and data date allow on
