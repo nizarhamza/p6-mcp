@@ -29,9 +29,11 @@ build_db: they make DEMO-SS225 stale).
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import random
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -381,10 +383,13 @@ ENV_KEYS = ("P6_DB_PATH", "P6_USER", "P6_BACKUP_DIR", "P6_LOG_DIR", "P6MCP_TOOL_
 
 
 def server():
-    """p6mcp.server. Imported here first, it gets a throwaway config file: never the user's settings."""
+    """p6mcp.server. Imported here first, it gets a throwaway config file: never the user's settings. Its folder is
+    removed at interpreter exit (only a config file is written there, nothing keeps it open)."""
     if "p6mcp.server" not in sys.modules:
         if not os.environ.get("P6MCP_CONFIG"):
-            os.environ["P6MCP_CONFIG"] = os.path.join(tempfile.mkdtemp(prefix="p6mcp_demo_"), "config.json")
+            folder = tempfile.mkdtemp(prefix="p6mcp_demo_")
+            atexit.register(shutil.rmtree, folder, True)
+            os.environ["P6MCP_CONFIG"] = os.path.join(folder, "config.json")
         for k in ENV_KEYS:
             os.environ.pop(k, None)
         os.environ["P6_SKIP_PROCESS_CHECK"] = "1"
