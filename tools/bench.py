@@ -7,13 +7,13 @@
 
 Each round runs every product in a process of its own, one after the other (so both see the same state of the
 PC; with --rounds the order alternates and the table shows the median). Every process works on its own copy of the
-database made with the SQLite backup API in a temp folder, with no config file and the full tool profile: the
-database given is opened read only and never written, and the maintainer's production database file is refused
-(REFUSED: SHA-256 of its lower-case file name, so the name is not written here). Without
---db the demo database is built once with tests/fixtures/make_demo.py of the first product (or this checkout).
-The calls are those of BENCH_CALLS; a call a product does not have, or that fails, shows its error. The times
-include the first-call costs (imports, engine cache) where a call is the first of its kind: cpm_validate and
-health_check run twice to show the cached call."""
+database made with the SQLite backup API in a temp folder (tools/tempwork.py: removed at the end, also on a
+failure), with no config file and the full tool profile: the database given is opened read only and never written,
+and the maintainer's production database file is refused (REFUSED: SHA-256 of its lower-case file name, so the name
+is not written here). Without --db the demo database is built once with tests/fixtures/make_demo.py of the first
+product (or this checkout). The calls are those of BENCH_CALLS; a call a product does not have, or that fails,
+shows its error. The times include the first-call costs (imports, engine cache) where a call is the first of its
+kind: cpm_validate and health_check run twice to show the cached call."""
 
 from __future__ import annotations
 
@@ -21,13 +21,14 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tempwork  # noqa: E402  (tools/tempwork.py: temp folders removed at the end, also on a failure)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REFUSED = {"83cb413c64525eb1f63b6d1d490967066b482a4a0c6086611e67e5d055e7c9b3"}  # never benchmarked, not even a copy
@@ -78,7 +79,7 @@ def info(r) -> str:
 
 def child(args) -> None:
     """One product, one process: time every call and print the result as JSON on the last line."""
-    work = tempfile.mkdtemp(prefix="p6_bench_")
+    work = tempwork.make("p6_bench_")
     try:
         db = os.path.join(work, "bench.db")
         backup_copy(args.source, db)
@@ -114,7 +115,7 @@ def child(args) -> None:
             print(f"  {name:22s} {sec:8.2f} s  {info(r) or err or ''}", file=sys.stderr, flush=True)
         print("BENCH_JSON " + json.dumps(out))
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        tempwork.remove(work)  # closes the server's connections and log files in it first
 
 
 def build_demo(product: str, folder: str) -> str:
@@ -197,7 +198,7 @@ def main(argv=None) -> int:
             ap.error(f"no such database: {args.db}")
         if not args.project:
             ap.error("--project is required with --db")
-    folder = tempfile.mkdtemp(prefix="p6_bench_src_")
+    folder = tempwork.make("p6_bench_src_")
     try:
         source = os.path.abspath(args.db) if args.db else build_demo(products[0], folder)
         project = args.project or DEMO
@@ -213,7 +214,7 @@ def main(argv=None) -> int:
             with open(args.json, "w", encoding="utf-8") as f:
                 json.dump({"project": project, "db": source if args.db else "demo", "runs": runs}, f, indent=1)
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        tempwork.remove(folder)
     return 0
 
 
