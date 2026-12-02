@@ -1,6 +1,6 @@
 {
- "last_tag": "4.1.0",
- "next": "4.2.0",
+ "last_tag": "4.2.0",
+ "next": "4.3.0",
  "schema": 1,
  "tools": {
   "p6_add_activities": {
