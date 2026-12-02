@@ -5,6 +5,12 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-02
+
+4.2 "Reports": the dashboard as a Word document and any Markdown report as Word, with native charts and your own
+Word template, and a CPM engine closer to P6 on real schedules (engine version 24, measured on about 90 real
+updates exported from P6 15.2 to 25.12). Nothing is removed or renamed: 4.1 calls work as they did. 83 tools.
+
 ### Added
 
 - Word exports (plan F8): `p6_export_dashboard` writes the dashboard as a Word document when the path ends with
