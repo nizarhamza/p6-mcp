@@ -4,7 +4,7 @@
 # Run packaging/make_assets.py first (version resources). Icon and images: assets/brand.
 import os
 
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 ASSETS = os.path.join(SPECPATH, "build")
@@ -16,6 +16,7 @@ datas = [(os.path.join(ROOT, "p6mcp", "locales", "*.json"), os.path.join("p6mcp"
          (os.path.join(ROOT, "p6mcp", "locales", "tools", "*.json"), os.path.join("p6mcp", "locales", "tools")),
          (os.path.join(ROOT, "p6mcp", "data", "core_skills", "*.json"), os.path.join("p6mcp", "data", "core_skills")),
          (os.path.join(ROOT, "p6mcp", "remote", "worker.js"), os.path.join("p6mcp", "remote"))]  # relay Worker
+datas += collect_data_files("docx")  # python-docx's default document and part templates (the Word exports)
 for dist in ("mcp", "pydantic", "pydantic_core", "uvicorn", "starlette", "anyio", "keyring", "jsonschema",
              "sse-starlette", "httpx2", "p6mcp"):
     try:
@@ -26,9 +27,9 @@ for dist in ("mcp", "pydantic", "pydantic_core", "uvicorn", "starlette", "anyio"
 gui_datas = datas + [(ICON, os.path.join("assets", "brand", "ico")),
                      (os.path.join(BRAND, "png", "p6mcp-icon-*.png"), os.path.join("assets", "brand", "png")),
                      (os.path.join(BRAND, "png", "p6mcp-lockup*.png"), os.path.join("assets", "brand", "png"))]
-# openpyxl: imported on use by p6_export_dashboard (inside functions), collected explicitly
+# openpyxl and python-docx (with lxml): imported on use by the exports (inside functions), collected explicitly
 hidden = (collect_submodules("mcp") + collect_submodules("uvicorn") + collect_submodules("keyring.backends")
-          + collect_submodules("openpyxl")
+          + collect_submodules("openpyxl") + collect_submodules("docx") + ["lxml.etree", "lxml._elementpath"]
           + ["win32ctypes.core", "p6mcp.server", "p6mcp.http_server", "p6mcp.clients.__main__", "p6mcp.setup_cli"])
 excl = ["tkinter", "matplotlib", "numpy", "pytest", "PyInstaller"]
 

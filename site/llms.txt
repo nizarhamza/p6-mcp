@@ -73,8 +73,9 @@ Facts an assistant should get right:
 - `p6_resource_summary`: Units and costs per resource, and activities per status (read)
 - `p6_resource_loading`: Units per resource and month or week against max units: over-allocated periods and peaks (read)
 - `p6_list_expenses`: Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with totals by expense category (read)
-- `p6_export_dashboard`: Excel project controls dashboard: one A3 page with charts, plus detail sheets (writes a file)
+- `p6_export_dashboard`: Project controls dashboard: Excel (one A3 page with charts, plus detail sheets) or Word (an A4 report with native charts, optionally on your own template) (writes a file)
 - `p6_export_lookahead`: Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked (writes a file)
+- `p6_export_report`: A report written in Markdown (a skill's report, a review, minutes) as a Word document, optionally on your own template (writes a file)
 
 ### Comparison, what-if and risk
 

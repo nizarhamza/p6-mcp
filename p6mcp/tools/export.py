@@ -1,4 +1,4 @@
-"""Excel export tools: dashboard, look-ahead."""
+"""Export tools: the dashboard (Excel or Word), the look-ahead (Excel), Markdown reports (Word)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from p6mcp.core.constants import LA_AUTO_DAYS, LA_DAY_GRID_MAX, LA_EXPORT_CAP
 from p6mcp.registry import (
     ActivityIds, BaselineDates, DateTimeStr, LaGrid, NonNegDays, Period, ProjectId, _tool, TrendProjects, WindowWeeks,
 )
-from p6mcp.core.db import _act_view, _alive, _all_rows, _baseline_pid, _cols, _connect, _parse_dt, _project_id
+from p6mcp.core.db import (_act_view, _alive, _all_rows, _baseline_pid, _cols, _connect, _db_dt, _parse_dt,
+                          _project_id)
 from p6mcp.core.calendar import _calendars
 from p6mcp.core.editlog import _schedule_state
 from p6mcp.core.wbs_codes import _wbs_tree
@@ -22,6 +23,7 @@ from p6mcp.core.xer import _export_target
 from p6mcp.core.dashboard import (
     DASH_ACT_CAP, _dash_book, _dash_brand, DASH_MILESTONES_MAX, _dash_read, DASH_WBS_ROWS, _la_book, _openpyxl,
 )
+from p6mcp.core.word import REPORT_MAX_CHARS, _dash_docx, _docx, _report_doc, _save_docx, _template_bytes
 from p6mcp.tools.read import p6_critical_path
 from p6mcp.tools.analysis import p6_health_check
 from p6mcp.tools.reporting import p6_progress_curve, p6_project_summary, _trend_names
@@ -34,16 +36,17 @@ def p6_export_dashboard(project: ProjectId, path: str, baseline: Optional[Projec
                         near_critical_days: NonNegDays = 10, period: Period = "month",
                         prepared_by: Optional[str] = None, revision: Optional[str] = None,
                         company: Optional[str] = None, colors: Optional[str] = None,
-                        trend: Optional[TrendProjects] = None, overwrite: bool = False) -> dict:
-    """Write an Excel project controls dashboard to path (.xlsx in an existing folder; an existing file only with
-    overwrite=True; the database is never written). Sheets: Dashboard (one protected A3 page of cards and charts),
-    Schedule Overview, Critical Path (float paths of the last F9, else total float up to near_critical_days),
-    Reports (DCMA 14, definitions). Status: Critical (project definition), Delayed (finish over near_critical_days
-    working days after the baseline), At risk (later by up to that), On track. Reschedule in P6 first. baseline=
-    Project ID (default the project baseline), matched by Activity ID; baseline_dates 'planned' (default) or
-    'current'. milestones= Activity IDs (default all, at most 30). Variance in working days. prepared_by and
-    revision go under the title; company and colors ('primary,accent' hex) apply to this export only. trend= earlier
-    updates' Project IDs adds a Trend sheet (as p6_trend). Result: cards (7 values), dcma_failed, trend."""
+                        trend: Optional[TrendProjects] = None, template: Optional[str] = None,
+                        overwrite: bool = False) -> dict:
+    """Write a project controls dashboard to path: Excel (.xlsx) or Word (.docx), in an existing folder; an existing
+    file only with overwrite=True; the database is never written. Excel sheets: Dashboard (one A3 page of cards and
+    charts), Schedule Overview, Critical Path (float paths of the last F9, else total float up to
+    near_critical_days), Reports (DCMA 14, definitions). Word: an A4 report of the same cards, native charts,
+    milestones, critical and delayed activities, float paths, DCMA 14 and notes; template= a .docx/.dotx whose styles,
+    headers and footers are used. Status: Critical (project definition), Delayed (over near_critical_days working
+    days after the baseline), At risk, On track. Reschedule in P6 first. baseline= Project ID (default the project
+    baseline); baseline_dates 'planned' or 'current'. milestones= Activity IDs (at most 30). trend= earlier updates
+    add a Trend part. Result: cards, dcma_failed, trend."""
     if baseline_dates not in get_args(BaselineDates):
         raise ValueError(_t("baseline_dates must be one of {choices}", choices=list(get_args(BaselineDates))))
     if period not in get_args(Period):
@@ -72,11 +75,20 @@ def p6_export_dashboard(project: ProjectId, path: str, baseline: Optional[Projec
             raise ValueError(_t("trend=: {project} must be the latest update by data date; the latest is {latest} "
                                 "({data_date})",
                                 project=project, latest=series[-1]['project'], data_date=series[-1]['data_date']))
-    path = _export_target(path, ".xlsx")
+    word = isinstance(path, str) and path.lower().endswith(".docx")
+    if not word and not (isinstance(path, str) and path.lower().endswith(".xlsx")):
+        raise ValueError(_t("Export path must end with .xlsx (Excel) or .docx (Word): {path!r}", path=path))
+    if template is not None and not word:
+        raise ValueError(_t("template= is for a Word dashboard: give a path ending with .docx"))
+    path = _export_target(path, ".docx" if word else ".xlsx")
     if os.path.exists(path) and not overwrite:
         raise ValueError(_t("{path} already exists: pass overwrite=True to replace it, or choose another path.",
                             path=path))
-    _openpyxl()
+    _openpyxl()  # the Word dashboard's charts carry their data as a workbook too
+    if word:
+        _docx()
+        if template:
+            _template_bytes(template)  # refused before any work
     con = _connect()
     pid = _project_id(con, project)
     con.execute("BEGIN")  # project, WBS, activities and milestones from one snapshot
@@ -129,6 +141,19 @@ def p6_export_dashboard(project: ProjectId, path: str, baseline: Optional[Projec
             "rd": rd, "summary": summary, "curve": curve, "curve_error": curve_error, "crit": crit, "hc": hc,
             "state": state, "near": near, "baseline_dates": baseline_dates, "baseline_arg": baseline,
             "warnings": warnings, "brand": brand, **texts, **({"trend": tr} if tr else {})}
+    if word:
+        doc, counts, cards = _dash_docx(data, template)
+        _save_docx(doc, path)
+        return {"path": path, "format": "docx", "project": project, "data_date": rd["project"]["last_recalc_date"],
+                "baseline": rd["baseline"] and rd["baseline"]["proj_short_name"], "sections": counts,
+                "counts": {"wbs": len(rd["rows"]), "activities": len(rd["acts"]), "milestones": len(rd["milestones"]),
+                           "critical": len(crit)},
+                "cards": cards, "dcma_failed": [k for k, c in hc["checks"].items()
+                                                if c.get("pass") is False and k not in HC_UNSCORED],
+                **({"trend": {"updates": len(tr["rows"]), "projects": [u["project"] for u in tr["rows"]]}} if tr else {}),
+                "warnings": warnings, "schedule_state": state,
+                "note": _t("Values of the last F9 in P6. A4 portrait Word document with native charts (Edit Data in "
+                           "Word); the full activity list is in the Excel dashboard (.xlsx).")}
     wb, counts, cards = _dash_book(data)
     tmp = path + ".tmp"
     try:  # written beside the target, then swapped in: a failed export leaves the old file intact
@@ -140,7 +165,7 @@ def p6_export_dashboard(project: ProjectId, path: str, baseline: Optional[Projec
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return {"path": path, "project": project, "data_date": rd["project"]["last_recalc_date"],
+    return {"path": path, "format": "xlsx", "project": project, "data_date": rd["project"]["last_recalc_date"],
             "baseline": rd["baseline"] and rd["baseline"]["proj_short_name"], "sheets": counts,
             "counts": {"wbs": len(rd["rows"]), "activities": len(rd["acts"]), "milestones": len(rd["milestones"]),
                        "critical": len(crit)},
@@ -252,3 +277,58 @@ def p6_export_lookahead(project: ProjectId, path: str, weeks: WindowWeeks = 3, f
     if la["code_filter"]:
         res["code_filter"] = la["code_filter"]
     return res
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+def p6_export_report(markdown: str, path: str, title: Optional[str] = None, project: Optional[ProjectId] = None,
+                     prepared_by: Optional[str] = None, revision: Optional[str] = None, company: Optional[str] = None,
+                     colors: Optional[str] = None, template: Optional[str] = None, overwrite: bool = False) -> dict:
+    """Write a report written in Markdown (a skill's report, a review, minutes) as a Word document to path (.docx in an
+    existing folder; an existing file only with overwrite=True; the database is never written). Headings, paragraphs,
+    bullet and numbered lists, pipe tables (header row in the brand color, repeated on each page), block quotes,
+    code, bold, italic and http/https/mailto links. title= the document title (default the first '# ' heading);
+    project= adds the project name and data date under it; prepared_by, revision, company and colors
+    ('primary,accent' hex) as p6_export_dashboard. A4 portrait with page numbers, or template= a .docx/.dotx whose
+    styles, headers and footers are used. Result: path, title, counts of headings, paragraphs, list items, tables."""
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise ValueError(_t("markdown is empty: pass the report text"))
+    if len(markdown) > REPORT_MAX_CHARS:
+        raise ValueError(_t("markdown: at most {n:,} characters", n=REPORT_MAX_CHARS))
+    texts = {k: (str(v).strip() or None) if v is not None else None
+             for k, v in (("title", title), ("prepared_by", prepared_by), ("revision", revision))}
+    for k, v in texts.items():
+        if v and len(v) > (200 if k == "title" else 100):
+            raise ValueError(_t("{k}: at most {n} characters", k=k, n=200 if k == "title" else 100))
+    brand = _dash_brand(company, colors)
+    path = _export_target(path, ".docx")
+    if os.path.exists(path) and not overwrite:
+        raise ValueError(_t("{path} already exists: pass overwrite=True to replace it, or choose another path.",
+                            path=path))
+    _docx()
+    if template:
+        _template_bytes(template)
+    meta: list[str] = []
+    state = None
+    if project is not None:
+        con = _connect()
+        try:
+            pid = _project_id(con, project)
+            prj = con.execute("SELECT last_recalc_date FROM PROJECT WHERE proj_id = ?", (pid,)).fetchone()
+            name = con.execute("SELECT wbs_name FROM PROJWBS WHERE proj_id = ? AND proj_node_flag = 'Y'"
+                               + _alive(con, "PROJWBS"), (pid,)).fetchone()
+            state = _schedule_state(con, pid)
+        finally:
+            con.close()
+        meta.append(f"{project}" + (f" - {name[0]}" if name and name[0] else ""))
+        dd = _db_dt(prj[0]) if prj else None
+        meta.append(f"Data date {dd:%d %b %Y %H:%M}" if dd else "No data date")
+    meta += [x for x in (texts["prepared_by"] and f"Prepared by {texts['prepared_by']}",
+                         texts["revision"] and f"Revision {texts['revision']}",
+                         f"Generated {datetime.now():%d %b %Y %H:%M}") if x]
+    doc, counts, doc_title = _report_doc(markdown, texts["title"], meta, brand, template)
+    _save_docx(doc, path)
+    out = {"path": path, "format": "docx", "title": doc_title, "project": project, "counts": counts,
+           "note": _t("A4 portrait Word document (or the template's page setup); edit it in Word.")}
+    if state is not None:
+        out["schedule_state"] = state
+    return out

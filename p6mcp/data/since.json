@@ -248,6 +248,7 @@
     "prepared_by": "1.6.0",
     "project": "1.6.0",
     "revision": "1.6.0",
+    "template": "4.2.0",
     "trend": "3.5.0"
    },
    "since": "1.6.0"
@@ -269,6 +270,21 @@
     "weeks": "3.4.0"
    },
    "since": "3.4.0"
+  },
+  "p6_export_report": {
+   "args": {
+    "colors": "4.2.0",
+    "company": "4.2.0",
+    "markdown": "4.2.0",
+    "overwrite": "4.2.0",
+    "path": "4.2.0",
+    "prepared_by": "4.2.0",
+    "project": "4.2.0",
+    "revision": "4.2.0",
+    "template": "4.2.0",
+    "title": "4.2.0"
+   },
+   "since": "4.2.0"
   },
   "p6_export_xer": {
    "args": {

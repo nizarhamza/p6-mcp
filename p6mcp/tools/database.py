@@ -37,6 +37,7 @@ from p6mcp.core.editlog import _log_dir
 from p6mcp.core.reporting import _cal_check_read, _diag_schema, _holidays, _week_diff
 from p6mcp.core.xer import _xer_read
 from p6mcp.core.dashboard import _openpyxl_version
+from p6mcp.core.word import _docx_version
 from p6mcp.messages import _join, _t
 
 
@@ -452,6 +453,7 @@ def p6_diagnose() -> dict:
         "restart_required": now_listed != LISTED,
         "p6_running": _p6_running(),
         "openpyxl": _openpyxl_version(),  # p6_export_dashboard needs it (None: not installed)
+        "python_docx": _docx_version(),  # the Word exports need it (None: not installed)
         "shop": {"enabled": _shop_on(st), "catalog": _shop.REPO_URL},
         "engine_cache": _engine_cache_info(),
     }

@@ -47,8 +47,9 @@ from the schedule; the model explains it. Dates and float come from P6's last sc
   raise, not proof); a CPM engine checked against P6's F9 (`p6_cpm_validate` reports the match) for what-if
   scenarios and Monte Carlo risk, run in memory and never written.
 - **Progress and reporting**: S-curves and earned value at the data date, resource and cost summaries, groups by
-  status, WBS or code, a one-page **Excel dashboard** with native charts and a printable **Excel look-ahead**
-  with bars by day or week.
+  status, WBS or code, a one-page **Excel dashboard** with native charts (or the same dashboard as a **Word**
+  report), a printable **Excel look-ahead** with bars by day or week, and any report written in the chat (a skill's
+  review, minutes) saved as a **Word** document, on your own Word template if you like.
 - **XER files**: inspect, import (new project, baseline, update), export, or analyse XER files alone in XER-only
   mode, without a P6 database or P6 installed.
 - **P6 EPPM server** (3.0): pull projects and their baselines from a live P6 EPPM server into a local working
@@ -214,7 +215,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-82 tools: 45 read-only (11 of them in the Basic profile), 5 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 39 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+83 tools: 45 read-only (11 of them in the Basic profile), 6 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 40 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -270,8 +271,9 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_resource_summary` | Units and costs per resource, and activities per status | Read |  | yes |
 | `p6_resource_loading` | Units per resource and month or week against max units: over-allocated periods and peaks | Read |  | yes |
 | `p6_list_expenses` | Activity expenses of a project: budgeted, actual and remaining cost and units, accrual, with totals by expense category | Read |  | yes |
-| `p6_export_dashboard` | Excel project controls dashboard: one A3 page with charts, plus detail sheets | Writes a file |  | yes |
+| `p6_export_dashboard` | Project controls dashboard: Excel (one A3 page with charts, plus detail sheets) or Word (an A4 report with native charts, optionally on your own template) | Writes a file |  | yes |
 | `p6_export_lookahead` | Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked | Writes a file |  | yes |
+| `p6_export_report` | A report written in Markdown (a skill's report, a review, minutes) as a Word document, optionally on your own template | Writes a file |  | yes |
 
 **Comparison, what-if and risk**
 
@@ -392,7 +394,7 @@ back into P6. MCP for Primavera P6 works on the **P6 Professional database itsel
 | Refuses to write while P6 is running, or on an untested P6 schema | Yes | Not applicable |
 | CPM engine checked against P6's own F9 dates (`p6_cpm_validate`), used for what-if and Monte Carlo risk | Yes | Varies |
 | DCMA 14-point check with the thresholds set in P6 | Yes, DCMA defaults when none are set | Varies |
-| Excel dashboard, P6 skills (ready-made workflows) | Yes | Varies |
+| Excel and Word dashboard, Word reports, P6 skills (ready-made workflows) | Yes | Varies |
 | Installation | Windows installer with a Settings window; registers your MCP clients | Usually a Python package (pip, uvx) |
 | Runs on macOS or Linux | No: Windows only, like P6 Professional | Usually yes |
 | P6 EPPM server (on premises or Oracle Cloud) | Yes (3.0): pull, local edits, push you approve, server schedule | No (XER only) |
@@ -550,7 +552,8 @@ What a remote client gets:
 - read tools; edits only with **Allow edits from remote clients** on (Settings), **Allow write operations** on
   (Tools and safety) and a connection approved with edits, and every edit still takes the dry run and your
   confirmation in the chat, with a backup first and an edit log entry naming the app;
-- file exports (XER, Excel dashboard, look-ahead) and XER import only with **Allow file downloads and uploads**
+- file exports (XER, Excel or Word dashboard, look-ahead, Word reports) and XER import only with **Allow file
+  downloads and uploads**
   on (off by default; see below);
 - never: deleting, restoring a backup, the skill shop; `p6_sql_select` reads P6's password columns as empty;
 - local paths shown as file names; results up to 100,000 characters (long lists continue on the next page).
@@ -604,6 +607,24 @@ up to 13) or a week grid: critical in red, completed in gray, milestones as a di
 project calendar shaded, the data date marked. It prints landscape on A3, fit to the page width, with the header
 rows on every page. Options: `weeks` (default 3), `from_date`, `grid`, `critical_only`, `wbs_name_contains`,
 `code_type` / `code_value`.
+
+## Word dashboard and Word reports
+
+**Word dashboard**: give the dashboard a path ending with `.docx` ("export the dashboard of DEMO-A to
+D:\Reports\DEMO-A.docx"). Same options and the same values as the workbook, laid out as an A4 portrait report: the 7
+cards, then native Word charts (S-curve, finish variance by WBS, WBS and level 2 progress; right-click a chart and
+choose Edit Data to see or change its numbers), milestones, critical and delayed activities (the first 40), the float
+paths (the first 300 rows), the trend with `trend=`, DCMA 14 and the definitions. The full list of every activity
+stays in the workbook's Schedule Overview sheet.
+
+**Word reports**: "save this review as D:\Reports\review.docx" runs `p6_export_report` with the report the client
+wrote in Markdown: headings, paragraphs, bullet and numbered lists (nested, with task boxes), tables (header row in
+your color, repeated on each page), quotes, code, bold, italic and web or mail links. `title` (default the first
+`# ` heading), `project` (adds its name and data date), `prepared_by`, `revision`, `company` and `colors`.
+
+**Your template**: `template="D:\Templates\Company.dotx"` (a .dotx or .docx) for either export: its styles, fonts,
+page setup, header, footer and logo are kept and its body text replaced. Without one: A4 portrait, Calibri, headings
+in your primary color and page numbers in the footer. Remote clients cannot name a template (a file on the PC).
 
 ## Progress update from Excel or CSV
 
