@@ -4,7 +4,7 @@ readers as the other tools so every figure matches them (p6_project_summary, p6_
 value of p6_progress_check, p6_driving_path).
 
 Weights: the budgeted quantity of each activity in one measure (`units`: labor and nonlabor units, `cost`:
-budgeted cost, or the units of one resource), or a weight of the activity itself (`duration`: original duration
+budgeted cost of the assignments and expenses, as P6's budgeted total cost, or the units of one resource), or a weight of the activity itself (`duration`: original duration
 in hours, milestones, LOE and WBS summary left out, as p6_project_summary's duration %; `equal`: 1 per
 activity, LOE and WBS summary left out). Earned = budget x performance % complete under the WBS earned
 value technique (p6_progress_curve's definition). Planned = the baseline's budget spread over the baseline's
@@ -108,8 +108,8 @@ def _weight_measure(con, pid: int, weight: str) -> tuple[str, Optional[str], str
     units = sum(float(r["target"]) for r in _measure_rows(con, pid, "units"))
     if units > 0:
         return "units", None, WEIGHT_LABELS["units"]
-    cost = sum(float(r["target"]) for r in _measure_rows(con, pid, "cost"))
-    if cost > 0:
+    cost = sum(float(r["target"] or 0) for r in [*_measure_rows(con, pid, "cost"), *_expense_rows(con, pid)])
+    if cost > 0:  # assignments and expenses: the budgeted cost of the activities
         return "cost", None, WEIGHT_LABELS["cost"]
     raise ExtractError(_t("The project has no budgeted units or cost to weight its activities: pass weight duration, "
                           "equal or resource:<Resource ID>, or add resource assignments in P6."))
@@ -402,8 +402,12 @@ def build_dataset(con, project: str, baseline: Optional[str] = None, weight: str
         st = STATUS.get(t["status_code"], 0)
         cal = cals.get(t["clndr_id"])
         cur = _curve_items(cur_rows.get(tid, []), dd, ev_map, sp)
+        if measure == "cost" and tid in exp_rows:  # an activity's budgeted cost includes its expenses (as in P6)
+            cur = _merge(cur, _curve_items(exp_rows[tid], dd, ev_map, None))
         if bid is not None:
             bl = _curve_items(bl_rows.get(code, []), dd, None, sp)
+            if measure == "cost" and code in exp_bl:
+                bl = _merge(bl, _curve_items(exp_bl[code], dd, None, None))
         else:
             bl = cur
         budget, earned, blw = cur["budget"], cur["earned"], bl["budget"]

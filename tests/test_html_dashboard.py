@@ -76,7 +76,14 @@ def test_policy_and_refusals(p6, tmp_path):
                     ({"project": "NOPE"}, "NOPE")):
         with pytest.raises(ValueError, match=why):
             p6.call("p6_export_html_dashboard", **{"project": "DEMO-A", "path": str(out / "d.html"), **kw})
-    # no budgeted units or cost on the bare fixture: auto says which weights still work
+    # the bare fixture has expenses and no budgeted units: auto weighs by cost (expenses are budgeted cost)
+    side = tmp_path / "side"
+    side.mkdir()
+    assert p6.call("p6_export_html_dashboard", project="DEMO-A",
+                   path=str(side / "d.html"))["weight"] == "Budgeted cost"
+    # no budgeted units or cost at all: auto says which weights still work
+    from test_cost_ev import sql
+    sql(p6, "DELETE FROM PROJCOST")
     with pytest.raises(ValueError, match="pass weight duration, equal"):
         p6.call("p6_export_html_dashboard", project="DEMO-A", path=str(out / "d.html"))
     assert not os.listdir(out)
@@ -175,6 +182,24 @@ def test_weight_options(p6, tmp_path, weight):
     if weight == "resource:ENG":
         eng, = p6.sql("SELECT SUM(target_qty) FROM TASKRSRC WHERE proj_id = 2 AND rsrc_id = 301")[0]
         assert t["budget"] == pytest.approx(eng)
+    assert total_ok(d)
+
+
+def test_cost_weight_counts_expenses_as_the_cost_view(p6, tmp_path):
+    """weight=cost weighs each activity by its budgeted cost, assignments and expenses (P6's budgeted total cost):
+    the progress totals are the Cost view's BAC, EV, PV and baseline BAC, expenses included."""
+    setup(p6)
+    _res, _, d = export(p6, tmp_path, weight="cost")
+    cost, t = d["cost"], d["totals"]
+    f = {k: cost["fields"].index(k) for k in ("bac", "ev", "pv", "blbac")}
+    acts = [a for a in cost["acts"] if a]
+    exp, = p6.sql("SELECT SUM(target_cost) FROM PROJCOST WHERE proj_id = 2")[0]
+    assigned, = p6.sql("SELECT SUM(tr.target_cost) FROM TASKRSRC tr JOIN TASK x ON x.task_id = tr.task_id "
+                       "WHERE x.proj_id = 2")[0]
+    assert exp > 0
+    assert t["budget"] == pytest.approx(assigned + exp, abs=0.05)
+    for tot, key in (("budget", "bac"), ("earned", "ev"), ("pv", "pv"), ("bl_budget", "blbac")):
+        assert t[tot] == pytest.approx(sum(a[f[key]] for a in acts), abs=0.05), tot
     assert total_ok(d)
 
 
