@@ -125,7 +125,8 @@ def test_added_in_progress_and_constraints_changed(demo):
     assert "NEW-1000" not in cst  # added without a constraint
     page = integrity(demo, flag="added_in_progress", detail="full")
     assert [x["task_code"] for x in page["rows"]] == ["NEW-1000", "NEW-1010"] and page["result"] == {"count": 2}
-    assert integrity(demo, flag="constraints_changed", explain=True)["result"]["definition"] ==         demo.s.INTEGRITY_DEFS["constraints_changed"]
+    words = integrity(demo, flag="constraints_changed", explain=True)["result"]["definition"]
+    assert words == demo.s.INTEGRITY_DEFS["constraints_changed"]
 
 
 def test_reverse_page_and_refusals(demo):

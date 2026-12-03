@@ -231,9 +231,9 @@ def test_remaining_accuracy(demo):
     assert rows[CUR]["remaining_accuracy"] is None
     con = sqlite3.connect(demo.db)
     con.row_factory = sqlite3.Row
-    q = ("SELECT t.task_code, t.task_name, t.task_type, t.status_code, t.remain_drtn_hr_cnt, t.act_end_date, c.clndr_name "
-         "FROM TASK t JOIN PROJECT p ON p.proj_id = t.proj_id JOIN CALENDAR c ON c.clndr_id = t.clndr_id WHERE p.proj_short_name = ? AND t.task_type NOT IN "
-         "('TT_LOE', 'TT_WBS')")
+    q = ("SELECT t.task_code, t.task_name, t.task_type, t.status_code, t.remain_drtn_hr_cnt, t.act_end_date, "
+         "c.clndr_name FROM TASK t JOIN PROJECT p ON p.proj_id = t.proj_id JOIN CALENDAR c ON c.clndr_id = t.clndr_id "
+         "WHERE p.proj_short_name = ? AND t.task_type NOT IN ('TT_LOE', 'TT_WBS')")
     prev = {x["task_code"]: dict(x) for x in con.execute(q, (PREV,))}
     cur = {x["task_code"]: dict(x) for x in con.execute(q, (CUR,))}
     con.close()
