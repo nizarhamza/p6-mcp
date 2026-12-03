@@ -466,7 +466,9 @@ def p6_trend(projects: Optional[TrendProjects] = None, eps: Optional[str] = None
     baseline=): _wd working days of its project calendar, _cd calendar days, positive = later; progress % and
     spi_units (as p6_project_summary), critical, near_critical (open, not critical, total float <=
     near_critical_days), negative_float, dcma (as p6_health_check; dcma=False skips this slow part), milestones
-    (slip_wd vs the previous update, variance_first_wd), changes since the previous one. Milestones followed: codes=
+    (slip_wd vs the previous update, variance_first_wd), changes since the previous one, remaining_accuracy (its
+    activities in progress that a later update shows finished: remaining duration reported against the working time
+    they took; ratio below 1 = less work left than reported; also for the whole series). Milestones followed: codes=
     Activity IDs (a task takes its finish), else milestones='matched' (default: in every update), 'any' or 'none';
     at most 20 without codes=."""
     if milestones not in get_args(TrendMs):
@@ -482,7 +484,7 @@ def p6_trend(projects: Optional[TrendProjects] = None, eps: Optional[str] = None
             "series": {"source": "eps=" if eps is not None else "projects=", "eps": eps, "updates": len(series),
                        "projects": [u["project"] for u in series], "first_data_date": series[0]["data_date"],
                        "last_data_date": series[-1]["data_date"]},
-            "milestones": t["milestones"], "near_critical_days": near,
+            "milestones": t["milestones"], "remaining_accuracy": t["remaining_accuracy"], "near_critical_days": near,
             "engine_version": ENGINE_VERSION if dcma else None, "notes": t["notes"]}
 
 

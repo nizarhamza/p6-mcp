@@ -4,6 +4,7 @@ checked against what the fixture changed, the reverse comparison, the drill-down
 counts before and after through p6_health_check(compare_with=) on snapshots of the two projects, nothing written."""
 
 import shutil
+import sqlite3
 
 import pytest
 
@@ -42,8 +43,9 @@ def test_every_seeded_change_is_flagged(demo):
     assert r["summary"] == {"open_end_to_finish": 1, "negative_float_cleared_by_constraint": 6, "must_finish_moved": 1,
                             "actuals_changed": 2, "duration_cut": 2, "links_removed_on_critical": 1,
                             "rel_type_or_lag_changed": 2, "schedule_options_changed": 1, "calendars_changed": 2,
-                            "deleted_in_progress_or_critical": 1, "data_date": 0}
-    assert r["raised"] == [k for k, n in r["summary"].items() if n] and r["raised_count"] == 10
+                            "constraints_changed": 1, "deleted_in_progress_or_critical": 1, "added_in_progress": 0,
+                            "data_date": 0}
+    assert r["raised"] == [k for k, n in r["summary"].items() if n] and r["raised_count"] == 11
     assert list(r["flags"]) == list(demo.s.INTEGRITY_FLAGS)
     f = {k: v["sample"] for k, v in r["flags"].items()}
     assert [(x["task_code"], x["side"], x["linked_to"], x["after"]) for x in f["open_end_to_finish"]] == [
@@ -78,6 +80,9 @@ def test_every_seeded_change_is_flagged(demo):
     assert (cal["activity"]["item"], cal["activity"]["before"], cal["activity"]["after"]) == (
         CH["calendar"][0], make_demo.CAL6_NAME, make_demo.CAL_NAME)
     assert cal["calendar"]["item"] == make_demo.CAL_NAME and "2027-11-11" in cal["calendar"]["detail"]
+    assert [(x["task_code"], x["change"], x["constraint_before"], x["constraint_after"])
+            for x in f["constraints_changed"]] == [(code, "removed", f"Finish On or Before {cdate:%Y-%m-%d %H:%M:%S}",
+                                                    "none")]
     assert [(x["task_code"], x["status_before"]) for x in f["deleted_in_progress_or_critical"]] == [
         (make_demo.TEMP, "TK_Active")]
     assert r["data_date"] == {"before": "2026-10-19 08:00:00", "after": "2026-10-26 08:00:00", "delta_cd": 7.0,
@@ -85,6 +90,43 @@ def test_every_seeded_change_is_flagged(demo):
     doc = " ".join(demo.s.p6_update_integrity.__doc__.split())
     assert "not proof of manipulation" in r["caveat"]
     assert "questions to raise" in doc and "not proof of manipulation" in doc
+
+
+def test_added_in_progress_and_constraints_changed(demo):
+    """Test SQL on the update: a new activity that comes with an actual start before the previous data date, a new
+    activity started after it, a constraint added on an open activity and the date of another one changed."""
+    pid = demo.sql("SELECT proj_id FROM PROJECT WHERE proj_short_name = ?", make_demo.PROJ)[0][0]
+    con = sqlite3.connect(demo.db)
+    con.row_factory = sqlite3.Row
+    src = dict(con.execute("SELECT * FROM TASK WHERE proj_id = ? AND status_code = 'TK_Active' AND task_type = "
+                           "'TT_Task' ORDER BY task_code LIMIT 1", (pid,)).fetchone())
+    top = con.execute("SELECT MAX(task_id) FROM TASK").fetchone()[0]
+    for k, (code, start) in enumerate((("NEW-1000", "2026-10-12 08:00:00"), ("NEW-1010", "2026-10-21 08:00:00")), 1):
+        row = {**src, "task_id": top + k, "task_code": code, "task_name": f"Added {code}", "act_start_date": start,
+               "act_end_date": None, "status_code": "TK_Active", "guid": None, "cstr_type": None, "cstr_date": None}
+        con.execute(f"INSERT INTO TASK ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    free = [r[0] for r in con.execute("SELECT task_code FROM TASK WHERE proj_id = ? AND status_code = 'TK_NotStart' "
+                                      "AND task_type = 'TT_Task' AND cstr_type IS NULL ORDER BY task_code LIMIT 1",
+                                      (pid,))]
+    con.execute("UPDATE TASK SET cstr_type = 'CS_MSOA', cstr_date = '2027-01-04 08:00:00' WHERE proj_id = ? AND "
+                "task_code = ?", (pid, free[0]))
+    con.commit()
+    con.close()
+    r = integrity(demo, limit=20)
+    assert r["summary"]["added_in_progress"] == 2
+    added = {x["task_code"]: x for x in r["flags"]["added_in_progress"]["sample"]}
+    assert (added["NEW-1000"]["started_before_previous_data_date"], added["NEW-1000"]["status_after"],
+            added["NEW-1000"]["actual_start_after"]) == (True, "TK_Active", "2026-10-12 08:00:00")
+    assert added["NEW-1010"]["started_before_previous_data_date"] is False
+    cst = {x["task_code"]: x for x in r["flags"]["constraints_changed"]["sample"]}
+    assert (cst[free[0]]["change"], cst[free[0]]["constraint_before"], cst[free[0]]["constraint_after"]) == (
+        "added", "none", "Start On or After 2027-01-04 08:00:00")
+    assert cst[make_demo.PREV_CHANGES["constraint_removed"][0]]["change"] == "removed"
+    assert "NEW-1000" not in cst  # added without a constraint
+    page = integrity(demo, flag="added_in_progress", detail="full")
+    assert [x["task_code"] for x in page["rows"]] == ["NEW-1000", "NEW-1010"] and page["result"] == {"count": 2}
+    words = integrity(demo, flag="constraints_changed", explain=True)["result"]["definition"]
+    assert words == demo.s.INTEGRITY_DEFS["constraints_changed"]
 
 
 def test_reverse_page_and_refusals(demo):

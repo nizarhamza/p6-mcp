@@ -40,7 +40,8 @@ INTEGRITY_ROW = ("task_code", "task_name", "pred_code", "pred_name", "pred_proje
                  "total_float_after_d", "cause", "source", "constraint_before", "constraint_after",
                  "original_before_d", "original_after_d", "remaining_before_d", "remaining_after_d", "critical_before",
                  "successor_total_float_before_d", "successor_critical_before", "lag_before_d", "lag_after_d",
-                 "detail", "status_before", "actual_start_before")
+                 "detail", "status_before", "actual_start_before", "status_after", "actual_start_after",
+                 "actual_finish_after", "started_before_previous_data_date", "remaining_after_d", "critical_after")
 INTEGRITY_IDS = ("task_code", "pred_code", "succ_code", "kind", "item", "option", "field", "change")
 
 

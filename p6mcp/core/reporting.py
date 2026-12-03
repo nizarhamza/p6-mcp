@@ -900,6 +900,58 @@ def _trend_changes(con, pid: int, oid: int) -> dict:
             "links_added": ln[0], "links_removed": ln[1], "durations_cut": cut}
 
 
+TREND_REM_WORST = 5  # least realistic activities listed per update in remaining_accuracy
+
+
+def _trend_acts(con, pid: int) -> dict[str, dict]:
+    """Activities of an update by Activity ID (the lowest task_id of a repeated ID), LOE and WBS summary left out:
+    what remaining_accuracy reads (status, type, remaining hours, actual finish, calendar)."""
+    out: dict[str, dict] = {}
+    for r in con.execute("SELECT t.task_code, t.task_name, t.task_type, t.status_code, t.remain_drtn_hr_cnt, "
+                         f"t.act_end_date, t.clndr_id, {HPD_SQL} AS hpd FROM TASK t LEFT JOIN CALENDAR c ON "
+                         f"c.clndr_id = t.clndr_id WHERE t.proj_id = ? AND t.task_type NOT IN {SUMMARY_TYPES}"
+                         + _alive(con, "TASK", "t") + " ORDER BY t.task_id", (pid,)):
+        out.setdefault(r["task_code"], _dict(r))
+    return out
+
+
+def _trend_remaining(series: list[dict], info: list[dict], i: int) -> dict:
+    """remaining_accuracy of update i: its activities in progress (tasks, not milestones) that a later update of the
+    series shows finished; reported = their remaining duration in update i, taken = working time of their calendar
+    in update i from its data date to the actual finish of the first later update that has one. ratio = reported /
+    taken over them all (below 1: the update said less work was left than it took), median_ratio over the
+    activities with taken time, still_open_later = in progress here and finished in no later update."""
+    dd = _db_dt(series[i]["data_date"])
+    rows, open_later = [], 0
+    for c, a in info[i]["acts"].items():
+        if a["status_code"] != "TK_Active" or a["task_type"] in ("TT_Mile", "TT_FinMile"):
+            continue
+        fin = next(((j, _db_dt(info[j]["acts"][c]["act_end_date"])) for j in range(i + 1, len(info))
+                    if c in info[j]["acts"] and info[j]["acts"][c]["act_end_date"]), None)
+        cal = info[i]["cals"].get(a["clndr_id"])
+        if fin is None or fin[1] is None:
+            open_later += 1
+            continue
+        if cal is None or cal.error or dd is None:
+            continue
+        taken = cal.work_hours(dd, fin[1]) if fin[1] > dd else 0.0
+        hpd = float(a["hpd"] or 8.0)
+        rep = float(a["remain_drtn_hr_cnt"] or 0)
+        rows.append({"task_code": c, "task_name": a["task_name"], "reported_d": round(rep / hpd, 2) + 0.0,
+                     "taken_d": round(taken / hpd, 2) + 0.0, "ratio": round(rep / taken, 3) + 0.0 if taken > 0 else None,
+                     "finished_in": series[fin[0]]["project"], "_rep": rep, "_taken": taken})
+    rep_h, taken_h = sum(r["_rep"] for r in rows), sum(r["_taken"] for r in rows)
+    ratios = [r["ratio"] for r in rows if r["ratio"] is not None]
+    worst = sorted((r for r in rows if r["ratio"] is not None), key=lambda r: (r["ratio"], r["task_code"]))
+    return {"measured": len(rows), "reported_d": round(sum(r["reported_d"] for r in rows), 2) + 0.0,
+            "taken_d": round(sum(r["taken_d"] for r in rows), 2) + 0.0,
+            "ratio": round(rep_h / taken_h, 3) + 0.0 if taken_h > 0 else None,
+            "median_ratio": round(statistics.median(ratios), 3) + 0.0 if ratios else None,
+            "still_open_later": open_later,
+            "least_realistic": [{k: v for k, v in r.items() if not k.startswith("_")} for r in worst[:TREND_REM_WORST]],
+            "_rep": rep_h, "_taken": taken_h, "_ratios": ratios}
+
+
 def _dcma_score(con, pid: int, baseline: Optional[str]) -> dict:
     """{points, grade, failed, bei, bei_pass} of p6_health_check with its defaults, inside the caller's snapshot (no
     snapshot saved; key_dates is information only: left out, so failed and the weighted score equal the health
@@ -929,7 +981,8 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
             cals = _calendars(con)
             ms = _trend_ms(con, u["pid"], codes)
             it = {"head": h, "ms": ms, "cal": {k: cals.get(m["clndr_id"]) for k, m in ms.items()},
-                  "pcal": cals.get(h["clndr_id"]) if h["clndr_id"] is not None else None}
+                  "pcal": cals.get(h["clndr_id"]) if h["clndr_id"] is not None else None,
+                  "acts": _trend_acts(con, u["pid"]), "cals": cals}
             if i in page:
                 it["summary"] = _summary(con, u["pid"], u["project"], baseline)
                 it["float"] = _trend_float(con, u["pid"], near)
@@ -973,6 +1026,7 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
 
     def cd(a: Optional[datetime], b: Optional[datetime]) -> Optional[float]:
         return round((b - a).total_seconds() / 86400, 2) + 0.0 if a and b else None
+    every = [_trend_remaining(series, info, i) for i in range(len(series) - 1)]  # the last update has no later one
     rows: list[dict] = []
     first_f = _db_dt(info[0]["head"]["scd_end_date"])
     for i in page:
@@ -1003,7 +1057,9 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
                "units_pct": pc["units"], "planned_units_pct": bl["planned_units_pct_at_data_date"],
                "spi_units": bl["spi_units"], "critical": cr["critical"], "near_critical": it["float"]["near_critical"],
                "negative_float": cr["negative_float"], "total_float": it["float"]["total_float"], "dcma": None,
-               "milestones": items, "changes": None}
+               "milestones": items, "changes": None, "remaining_accuracy": None}
+        if i < len(every):
+            row["remaining_accuracy"] = {k: v for k, v in every[i].items() if not k.startswith("_")}
         if dcma:
             row["dcma"] = it["dcma"]
         rows.append(row)
@@ -1019,7 +1075,13 @@ def _trend(series: list[dict], baseline: Optional[str], codes: Optional[list[str
                               **_trend_changes(con, series[i]["pid"], series[i - 1]["pid"])}
         finally:
             con.rollback()
-    return {"rows": rows, "milestones": followed, "notes": notes}
+    rep_h, taken_h = sum(r["_rep"] for r in every), sum(r["_taken"] for r in every)
+    ratios = [x for r in every for x in r["_ratios"]]
+    accuracy = {"measured": sum(r["measured"] for r in every),
+                "ratio": round(rep_h / taken_h, 3) + 0.0 if taken_h > 0 else None,
+                "median_ratio": round(statistics.median(ratios), 3) + 0.0 if ratios else None,
+                "updates_measured": sum(1 for r in every if r["measured"])}
+    return {"rows": rows, "milestones": followed, "notes": notes, "remaining_accuracy": accuracy}
 
 
 # ----------------------------------------------------------------- portfolio view (p6_portfolio)

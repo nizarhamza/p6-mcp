@@ -583,7 +583,7 @@ DanglingKind = Literal["start", "finish", "both"]
 RedundantCategory = Literal["completed_predecessor", "marked_deleted", "transitive", "duplicate"]
 
 
-WhatIfOp = Literal["add_link", "delete_link", "update_link", "duration", "constraint", "add_activity"]
+WhatIfOp = Literal["add_link", "delete_link", "update_link", "duration", "constraint", "calendar", "add_activity"]
 FragnetType = Literal["task", "start_milestone", "finish_milestone"]  # constants.ACT_TYPES names
 
 
@@ -591,7 +591,8 @@ class WhatIfEdit(TypedDict, total=False):
     """One edit, by op. add_link / delete_link / update_link: predecessor_code, successor_code, rel_type,
     lag_days, current_type (or task_pred_id for delete / update). duration: task_code with remaining_days,
     original_days (not started only) or add_remaining_days (any status). constraint: task_code, constraint,
-    constraint_date. add_activity (fragnet, in memory): a new task_code, task_name, original_days (days of calendar,
+    constraint_date. calendar: task_code and calendar (name of a global or project calendar; durations kept in hours,
+    as P6 does). add_activity (fragnet, in memory): a new task_code, task_name, original_days (days of calendar,
     default the project calendar; 0 for a milestone), task_type (task default, start_milestone or finish_milestone), wbs (default the project node),
     constraint, constraint_date; link it with add_link edits after it."""
     op: WhatIfOp
@@ -684,7 +685,8 @@ RiskEvents = Annotated[list[RiskEvent], Field(description="Discrete risk events 
 
 IntegrityFlag = Literal["open_end_to_finish", "negative_float_cleared_by_constraint", "must_finish_moved",
                         "actuals_changed", "duration_cut", "links_removed_on_critical", "rel_type_or_lag_changed",
-                        "schedule_options_changed", "calendars_changed", "deleted_in_progress_or_critical", "data_date"]
+                        "schedule_options_changed", "calendars_changed", "constraints_changed",
+                        "deleted_in_progress_or_critical", "added_in_progress", "data_date"]
 MsOrder = Literal["date", "variance"]
 MsCodes = Annotated[Union[list[str], str], Field(
     description="Activity IDs to list instead of every milestone: a list, or one text with the IDs separated by commas.")]

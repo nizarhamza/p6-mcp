@@ -613,7 +613,8 @@ def _whatif_apply(cpm: _Cpm, e: Mapping, trace: Optional[list] = None) -> str:
     act = lambda code: cpm.t[cpm.code[code]] if code in cpm.code else (_ for _ in ()).throw(  # noqa: E731
         ValueError(_t("Activity {code} not found in project {project} (what-if edits stay inside it; a fragnet "
                       "activity is added by an add_activity edit before its links)", code=code,
-                      project=cpm.prj["proj_short_name"]) if getattr(cpm, "frag_ctx", None) else
+                      project=cpm.prj["proj_short_name"]) if (getattr(cpm, "frag_ctx", None) or {}).get("fragnet")
+                   else
                    _t("Activity {code} not found in project {project} (what-if edits stay inside it)", code=code,
                       project=cpm.prj["proj_short_name"])))
     if op == "add_activity":
@@ -675,6 +676,8 @@ def _whatif_apply(cpm: _Cpm, e: Mapping, trace: Optional[list] = None) -> str:
         rec(op="update_link", link=lk, before=old)
         return _t("update {link}: {changes}", link=txt, changes=_join(", ", ch))
     d = act(e.get("task_code"))
+    if op == "calendar":
+        return _whatif_calendar(cpm, d, e, rec)
     if op == "duration":
         ch, rem0 = [], d["rem"]
         given = [k for k in ("remaining_days", "original_days", "add_remaining_days") if e.get(k) is not None]
@@ -785,6 +788,43 @@ def _fragnet_ctx(con, pid: int) -> dict:
             "pcal": pcal, "pcal_hpd": hpd, "added": []}
 
 
+def _ctx_calendar(ctx: Mapping, name) -> tuple[int, float]:
+    """(clndr_id, hours per day) of the calendar named name among the what-if context's calendars (global and this
+    project's): exact name, then case ignored; ValueError when none or several match."""
+    want = str(name).strip()
+    hits = [c for c in ctx["cals"] if c["name"] == want] or \
+        [c for c in ctx["cals"] if (c["name"] or "").casefold() == want.casefold()]
+    if not hits:
+        raise ValueError(_t("calendar {name!r} not found (global or project calendars). Calendars: {calendars}",
+                            name=want, calendars=sorted({c["name"] for c in ctx["cals"] if c["name"]})[:15]))
+    if len(hits) > 1:
+        raise ValueError(_t("calendar {name!r} names several calendars (clndr_id {ids})", name=want,
+                            ids=[c["clndr_id"] for c in hits]))
+    return hits[0]["clndr_id"], hits[0]["hpd"]
+
+
+def _whatif_calendar(cpm: _Cpm, d: dict, e: Mapping, rec: Callable) -> str:
+    """calendar: put an existing activity on another calendar (global or this project's) in cpm; its durations stay
+    in hours, as P6 keeps them when an activity's calendar changes, and its links keep their lags."""
+    ctx = getattr(cpm, "frag_ctx", None)
+    if ctx is None:
+        raise ValueError(_t("a calendar edit needs the what-if context (p6_schedule_whatif)"))
+    if e.get("calendar") in (None, ""):
+        raise ValueError(_t("calendar: give the name of a global or project calendar"))
+    cal_id, hpd = _ctx_calendar(ctx, e["calendar"])
+    cal = cpm.cals.get(cal_id)
+    before = d["cal"].name if d.get("cal") is not None else None
+    after = cal.name if cal is not None else None
+    rec(op="calendar", task_id=d["task_id"], before=d["clndr_id"], after=cal_id)
+    d["clndr_id"], d["cal"], d["hpd"] = cal_id, cal, hpd
+    if "calendar" in d:
+        d["calendar"] = after
+    if d["status_code"] == "TK_Complete":
+        return _t("{code}: calendar {before} -> {after} (completed: no effect on its dates)", code=d["task_code"],
+                  before=before, after=after)
+    return _t("{code}: calendar {before} -> {after}", code=d["task_code"], before=before, after=after)
+
+
 def _fragnet_add(cpm: _Cpm, e: Mapping, rec: Callable) -> str:
     """add_activity: a fragnet activity in cpm (never written): not started, its original and remaining duration in
     days of its calendar, under the project node or the WBS given."""
@@ -815,16 +855,7 @@ def _fragnet_add(cpm: _Cpm, e: Mapping, rec: Callable) -> str:
         raise ValueError(_t("a milestone has no duration: original_days 0 or left out"))
     cal_id, hpd = ctx["pcal"], ctx["pcal_hpd"]
     if e.get("calendar") is not None:
-        want = str(e["calendar"]).strip()
-        hits = [c for c in ctx["cals"] if c["name"] == want] or \
-            [c for c in ctx["cals"] if (c["name"] or "").casefold() == want.casefold()]
-        if not hits:
-            raise ValueError(_t("calendar {name!r} not found (global or project calendars). Calendars: {calendars}",
-                                name=want, calendars=sorted({c["name"] for c in ctx["cals"] if c["name"]})[:15]))
-        if len(hits) > 1:
-            raise ValueError(_t("calendar {name!r} names several calendars (clndr_id {ids})", name=want,
-                                ids=[c["clndr_id"] for c in hits]))
-        cal_id, hpd = hits[0]["clndr_id"], hits[0]["hpd"]
+        cal_id, hpd = _ctx_calendar(ctx, e["calendar"])
     nodes = ctx["wbs"]
     if not nodes:
         raise ValueError(_t("the project has no WBS node"))
@@ -902,7 +933,8 @@ def _temp_network(con, pid: int, cpm: _Cpm, res: Optional[dict], bid: Optional[i
     for k, lk in enumerate(new, 1):
         con.execute("INSERT INTO TASKPRED (task_pred_id, task_id, pred_task_id, proj_id, pred_proj_id, pred_type, lag_hr_cnt) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (-k, lk["succ"], lk["pred"], pid, pid, lk["type"], lk["lag"]))
-    sets = ["remain_drtn_hr_cnt", "cstr_type", "cstr_date"] + (["target_drtn_hr_cnt"] if "target_drtn_hr_cnt" in tcols else [])
+    sets = ["remain_drtn_hr_cnt", "cstr_type", "cstr_date", "clndr_id"] + (
+        ["target_drtn_hr_cnt"] if "target_drtn_hr_cnt" in tcols else [])
     dated = [("early_start_date", "es"), ("early_end_date", "ef"), ("late_start_date", "ls"), ("late_end_date", "lf"),
              ("total_float_hr_cnt", "tf_h"), ("free_float_hr_cnt", "ff_h"), ("driving_path_flag", "longest"),
              ("float_path", "float_path"), ("float_path_order", "float_path_order")]
@@ -910,7 +942,7 @@ def _temp_network(con, pid: int, cpm: _Cpm, res: Optional[dict], bid: Optional[i
     plain, full = [], sets + [c for c, _ in dated]
     rich = []
     for n, d in cpm.t.items():
-        vals = [d["rem"], d["cstr_type"], d["cstr_date"] and _fmt_dt(d["cstr_date"])]
+        vals = [d["rem"], d["cstr_type"], d["cstr_date"] and _fmt_dt(d["cstr_date"]), d["clndr_id"]]
         if "target_drtn_hr_cnt" in sets:
             vals.append(d.get("target_drtn_hr_cnt"))
         if dated and d["status_code"] != "TK_Complete":
@@ -1004,6 +1036,8 @@ def _whatif_assumptions(base: _Cpm, trial: _Cpm, before: dict, r1: dict, trace: 
     for t in trace:
         if t["op"] == "add_activity":
             added.append(t)
+        elif t["op"] == "calendar":
+            continue
         elif t["op"] == "duration":
             d = A[t["task_id"]]
             hpd = d["hpd"] or 8.0

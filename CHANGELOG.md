@@ -16,6 +16,17 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   in units, finish variance, cost BAC, CPI and EAC match `p6_project_summary`); the result lists them as
   `headline`. Review profile; remote clients get the page as a one-time download. The page embeds IBM Plex Sans,
   IBM Plex Mono and Source Serif 4 (SIL Open Font License 1.1, see NOTICE). Built from the p6-dashboard project.
+- `p6_update_integrity` raises two new flags: `added_in_progress` (activities missing from the previous update that
+  come with an actual start already; `started_before_previous_data_date` says whether that start is before the data
+  date of the previous update, which did not show them) and `constraints_changed` (open activities whose primary or
+  secondary constraint was added, removed or changed, and new open activities that come with a constraint).
+- `p6_schedule_whatif` takes a `calendar` edit: `{"op": "calendar", "task_code", "calendar"}` puts an existing
+  activity on another global or project calendar in memory (durations kept in hours, as P6 does), so an
+  acceleration calendar can be reverted to see what it gained.
+- `p6_trend` measures how realistic each update's remaining durations were: `remaining_accuracy` per row (its
+  activities in progress that a later update shows finished: reported remaining duration against the working time
+  they took, `ratio` and `median_ratio`, below 1 = less work left than reported, `still_open_later`, the five
+  `least_realistic`) and for the whole series.
 
 ## [4.2.0] - 2026-12-02
 
