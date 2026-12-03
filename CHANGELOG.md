@@ -5,6 +5,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Fixed
+
+- `p6_export_html_dashboard` with `weight="cost"`: each activity's weight is now its budgeted cost of assignments
+  and expenses, as P6's budgeted total cost. 4.3.0 left the expenses out of the progress percentages (planned,
+  earned, SPI and the S-curves) while its cost view counted them. `weight="auto"` counts expenses too when it picks
+  between units and cost: a project with expenses and no budgeted units now gets the cost weight.
+
 ## [4.3.0] - 2026-12-03
 
 4.3: an interactive HTML dashboard of a project, one page that opens offline in any browser and can be shared as a
