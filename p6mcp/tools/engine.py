@@ -179,13 +179,14 @@ def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: Compa
     if near is None or near < 0:
         raise ValueError(_t("near_critical_days must be 0 or more"))
     frag = any(isinstance(e, Mapping) and e.get("op") == "add_activity" for e in edits)
+    need_ctx = frag or any(isinstance(e, Mapping) and e.get("op") == "calendar" for e in edits)
     con = _connect()
     pid = _project_id(con, project)
     con.execute("BEGIN")
     try:
         base, tk = _cpm_load(con, pid)
         thr_h, used = _critical_clause(con, pid, "project", None)[3:5]
-        ctx = _fragnet_ctx(con, pid) if frag else None
+        ctx = {**_fragnet_ctx(con, pid), "fragnet": frag} if need_ctx else None
     finally:
         con.rollback()
     state = _schedule_state(con, pid)
@@ -298,7 +299,7 @@ def p6_schedule_whatif(project: ProjectId, edits: WhatIfEdits, compare_to: Compa
     else:
         assumptions["dcma"] = None
     out = _slice(changed, offset, limit)
-    if ctx is not None:
+    if frag:
         out["fragnet"] = _fragnet_impact(base, trial, before, fin_before, r1, d1, crit_a, milestones,
                                          _t("P6's last F9 as stored") if compare_to == "current"
                                          else _t("the engine on the unchanged network"))
