@@ -3,8 +3,9 @@
 A remote client (claude.ai, ChatGPT) cannot name a folder of this PC, and the user's browser cannot reach one. With
 the remote switch remote_allow_files (off by default):
 
-- Downloads: p6_export_xer, p6_export_dashboard (.xlsx, or .docx when file_name ends so), p6_export_lookahead and
-  p6_export_report (.docx), called remotely, write into a private folder
+- Downloads: p6_export_xer, p6_export_dashboard (.xlsx, or .docx when file_name ends so), p6_export_lookahead,
+  p6_export_report (.docx) and p6_export_html_dashboard (.html, sent as a plain download), called remotely, write
+  into a private folder
   of the connection (remote\\files\\<grant digest>\\<file id>\\<name> under %LOCALAPPDATA%\\P6MCP) and return
   download_url = https://<public host>/files/<token>. GET shows a page with a Download button (no side effect: a
   link preview or a prefetch never spends the link); POST sends the file once (attachment, no caching), then the
@@ -60,7 +61,7 @@ CONTENT_TYPES = {".xer": "application/octet-stream",
                  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 DEFAULT_SUFFIX = {"p6_export_xer": "", "p6_export_dashboard": "_dashboard", "p6_export_lookahead": "_lookahead",
-                  "p6_export_report": "_report"}
+                  "p6_export_report": "_report", "p6_export_html_dashboard": "_dashboard"}
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,100}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')

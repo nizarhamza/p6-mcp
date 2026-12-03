@@ -32,7 +32,7 @@ GROUPS: list[tuple[str, list[str]]] = [
                           "p6_progress_check", "p6_out_of_sequence", "p6_leveling_check"]),
     ("Progress and reporting", ["p6_progress_curve", "p6_group_summary", "p6_resource_summary",
                                 "p6_resource_loading", "p6_list_expenses", "p6_export_dashboard",
-                                "p6_export_lookahead", "p6_export_report"]),
+                                "p6_export_lookahead", "p6_export_report", "p6_export_html_dashboard"]),
     ("Comparison, what-if and risk", ["p6_compare_projects", "p6_update_integrity", "p6_trend", "p6_cpm_validate",
                                       "p6_schedule_whatif", "p6_schedule_risk"]),
     ("XER files", ["p6_inspect_xer", "p6_import_xer", "p6_export_xer"]),
@@ -96,6 +96,8 @@ SUMMARY = {
                            "(an A4 report with native charts, optionally on your own template)",
     "p6_export_lookahead": "Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical "
                            "work in red, data date marked",
+    "p6_export_html_dashboard": "Interactive performance dashboard as one HTML page that opens offline: S-curves, "
+                                "schedule, WBS, codes, cost, resources, critical path, light and dark themes",
     "p6_export_report": "A report written in Markdown (a skill's report, a review, minutes) as a Word document, "
                         "optionally on your own template",
     "p6_compare_projects": "Two updates or a baseline compared activity by activity and link by link, with slip "

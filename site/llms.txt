@@ -76,6 +76,7 @@ Facts an assistant should get right:
 - `p6_export_dashboard`: Project controls dashboard: Excel (one A3 page with charts, plus detail sheets) or Word (an A4 report with native charts, optionally on your own template) (writes a file)
 - `p6_export_lookahead`: Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked (writes a file)
 - `p6_export_report`: A report written in Markdown (a skill's report, a review, minutes) as a Word document, optionally on your own template (writes a file)
+- `p6_export_html_dashboard`: Interactive performance dashboard as one HTML page that opens offline: S-curves, schedule, WBS, codes, cost, resources, critical path, light and dark themes (writes a file)
 
 ### Comparison, what-if and risk
 

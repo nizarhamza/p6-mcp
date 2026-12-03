@@ -15,3 +15,7 @@ https://github.com/cloudflare/cloudflared), used by the remote access feature.
 The landing site (site/) includes third-party files under their own licenses: the IBM Plex Sans
 and JetBrains Mono fonts (SIL Open Font License 1.1, see site/assets/fonts). Its images are captures
 of this product and of its output on the synthetic demo project.
+
+The HTML dashboard (p6_export_html_dashboard, p6mcp/core/htmldash/web/fonts) embeds the IBM Plex Sans,
+IBM Plex Mono and Source Serif 4 fonts, Latin subsets, unchanged (SIL Open Font License 1.1; the licence texts
+ship beside them and in every installation).

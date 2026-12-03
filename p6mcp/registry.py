@@ -99,6 +99,10 @@ LaGrid = Literal["auto", "day", "week"]
 FloatEdges = Annotated[list[float], Field(min_length=1, description="Bucket edges in days, increasing; 0 is always added.")]
 ProjectIds = Annotated[list[ProjectId], Field(description="Project IDs (earlier updates of the same schedule).")]
 ActivityIds = Annotated[list[ActivityId], Field(description="Activity IDs (task_code).")]
+HtmlWeight = Annotated[str, Field(min_length=1, description="auto (budgeted units, else cost), units, cost, "
+                                                        "duration, equal or resource:<Resource ID>.")]
+CodeTypeNames = Annotated[list[str], Field(min_length=1, max_length=20, description="Activity code type names, "
+                                                                                  "in the order shown.")]
 SchedValues = Annotated[dict[str, Any], Field(description="Option name -> value (names as p6_schedule_options shows them).")]
 LevelPriority = Annotated[list[str], Field(description="Leveling priorities, 'field:ASC' or 'field:DESC', e.g. ['priority_type:ASC'].")]
 

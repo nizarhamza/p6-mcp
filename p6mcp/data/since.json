@@ -253,6 +253,18 @@
    },
    "since": "1.6.0"
   },
+  "p6_export_html_dashboard": {
+   "args": {
+    "baseline": "4.3.0",
+    "codes": "4.3.0",
+    "near_critical_days": "4.3.0",
+    "overwrite": "4.3.0",
+    "path": "4.3.0",
+    "project": "4.3.0",
+    "weight": "4.3.0"
+   },
+   "since": "4.3.0"
+  },
   "p6_export_lookahead": {
    "args": {
     "code_type": "3.4.0",

@@ -15,7 +15,11 @@ ICON = os.path.join(BRAND, "ico", "p6mcp.ico")
 datas = [(os.path.join(ROOT, "p6mcp", "locales", "*.json"), os.path.join("p6mcp", "locales")),
          (os.path.join(ROOT, "p6mcp", "locales", "tools", "*.json"), os.path.join("p6mcp", "locales", "tools")),
          (os.path.join(ROOT, "p6mcp", "data", "core_skills", "*.json"), os.path.join("p6mcp", "data", "core_skills")),
-         (os.path.join(ROOT, "p6mcp", "remote", "worker.js"), os.path.join("p6mcp", "remote"))]  # relay Worker
+         (os.path.join(ROOT, "p6mcp", "remote", "worker.js"), os.path.join("p6mcp", "remote")),  # relay Worker
+         # the HTML dashboard page: template, script, styles, the fonts it embeds and their licences
+         (os.path.join(ROOT, "p6mcp", "core", "htmldash", "web", "*.*"), os.path.join("p6mcp", "core", "htmldash", "web")),
+         (os.path.join(ROOT, "p6mcp", "core", "htmldash", "web", "fonts", "*.*"),
+          os.path.join("p6mcp", "core", "htmldash", "web", "fonts"))]
 datas += collect_data_files("docx")  # python-docx's default document and part templates (the Word exports)
 for dist in ("mcp", "pydantic", "pydantic_core", "uvicorn", "starlette", "anyio", "keyring", "jsonschema",
              "sse-starlette", "httpx2", "p6mcp"):
