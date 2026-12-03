@@ -5,6 +5,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-03
+
+4.3: an interactive HTML dashboard of a project, one page that opens offline in any browser and can be shared as a
+file, and three update review gaps closed (activities added already in progress and changed constraints in the
+integrity review, a calendar change in the what-if, the realism of the reported remaining durations in the trend).
+Nothing is removed or renamed: 4.2 calls work as they did. 84 tools.
+
 ### Added
 
 - Interactive HTML dashboard: new tool `p6_export_html_dashboard` (84 tools) writes one self-contained `.html` page
@@ -27,6 +34,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   activities in progress that a later update shows finished: reported remaining duration against the working time
   they took, `ratio` and `median_ratio`, below 1 = less work left than reported, `still_open_later`, the five
   `least_realistic`) and for the whole series.
+
+### Changed
+
+- The core skills bundled for offline first starts are those of the skill shop at release time (18 skills, with the
+  "save as Word" step of the report skills).
 
 ## [4.2.0] - 2026-12-02
 

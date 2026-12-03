@@ -16,7 +16,7 @@ schedules on Windows. It reads the P6 database itself (P6 Professional standalon
 copy of projects of a **P6 Professional database on SQL Server or Oracle**, plain **XER files**, or projects of a
 live **P6 EPPM server** (on premises or Oracle Cloud), and answers scheduling questions with real
 computations: critical path and driving path, total float, the **DCMA 14-point check**, look-ahead, baseline and
-update comparison, CPM what-if and Monte Carlo schedule risk, with Excel and Word reports. Unlike XER-only MCP servers, it can also **write
+update comparison, CPM what-if and Monte Carlo schedule risk, with Excel, Word and interactive HTML reports. Unlike XER-only MCP servers, it can also **write
 changes back**: to the P6 database (durations, logic, constraints, actuals, resource assignments, calendars,
 baselines, steps, notebooks, expenses and UDFs), or to the P6 EPPM server through a push you approve. Each change is previewed in a dry run, applied only after your confirmation,
 backed up first and recorded in an edit log.
@@ -48,8 +48,9 @@ from the schedule; the model explains it. Dates and float come from P6's last sc
   scenarios and Monte Carlo risk, run in memory and never written.
 - **Progress and reporting**: S-curves and earned value at the data date, resource and cost summaries, groups by
   status, WBS or code, a one-page **Excel dashboard** with native charts (or the same dashboard as a **Word**
-  report), a printable **Excel look-ahead** with bars by day or week, and any report written in the chat (a skill's
-  review, minutes) saved as a **Word** document, on your own Word template if you like.
+  report), an interactive **HTML dashboard** that opens offline in any browser, a printable **Excel look-ahead** with
+  bars by day or week, and any report written in the chat (a skill's review, minutes) saved as a **Word** document,
+  on your own Word template if you like.
 - **XER files**: inspect, import (new project, baseline, update), export, or analyse XER files alone in XER-only
   mode, without a P6 database or P6 installed.
 - **P6 EPPM server** (3.0): pull projects and their baselines from a live P6 EPPM server into a local working
@@ -395,7 +396,7 @@ back into P6. MCP for Primavera P6 works on the **P6 Professional database itsel
 | Refuses to write while P6 is running, or on an untested P6 schema | Yes | Not applicable |
 | CPM engine checked against P6's own F9 dates (`p6_cpm_validate`), used for what-if and Monte Carlo risk | Yes | Varies |
 | DCMA 14-point check with the thresholds set in P6 | Yes, DCMA defaults when none are set | Varies |
-| Excel and Word dashboard, Word reports, P6 skills (ready-made workflows) | Yes | Varies |
+| Excel, Word and interactive HTML dashboards, Word reports, P6 skills (ready-made workflows) | Yes | Varies |
 | Installation | Windows installer with a Settings window; registers your MCP clients | Usually a Python package (pip, uvx) |
 | Runs on macOS or Linux | No: Windows only, like P6 Professional | Usually yes |
 | P6 EPPM server (on premises or Oracle Cloud) | Yes (3.0): pull, local edits, push you approve, server schedule | No (XER only) |
@@ -553,7 +554,7 @@ What a remote client gets:
 - read tools; edits only with **Allow edits from remote clients** on (Settings), **Allow write operations** on
   (Tools and safety) and a connection approved with edits, and every edit still takes the dry run and your
   confirmation in the chat, with a backup first and an edit log entry naming the app;
-- file exports (XER, Excel or Word dashboard, look-ahead, Word reports) and XER import only with **Allow file
+- file exports (XER, Excel, Word or HTML dashboard, look-ahead, Word reports) and XER import only with **Allow file
   downloads and uploads**
   on (off by default; see below);
 - never: deleting, restoring a backup, the skill shop; `p6_sql_select` reads P6's password columns as empty;
@@ -626,6 +627,20 @@ your color, repeated on each page), quotes, code, bold, italic and web or mail l
 **Your template**: `template="D:\Templates\Company.dotx"` (a .dotx or .docx) for either export: its styles, fonts,
 page setup, header, footer and logo are kept and its body text replaced. Without one: A4 portrait, Calibri, headings
 in your primary color and page numbers in the footer. Remote clients cannot name a template (a file on the PC).
+
+## Interactive HTML dashboard
+
+"Make an HTML dashboard of DEMO-A in D:\Reports\DEMO-A.html" runs `p6_export_html_dashboard`: one self-contained
+page that opens in any browser without a server or an internet connection, so it can be mailed or put on a shared
+drive. Tabs: overview, progress and SPI (S-curves planned, earned and forecast), cost (earned value, CPI, EAC),
+resources, critical path (P6 float paths, driving links), WBS, breakdown by any activity code, activities (sortable,
+CSV download) and milestones; filters on WBS levels, codes, status, criticality and float path, kept in the link; an
+activity panel with its dates, cost, resources and links; light and dark themes; A3 print. `baseline=` (default the
+project baseline), `weight=` (what the percentages weigh: `auto` = budgeted units, else cost; `units`, `cost`,
+`duration`, `equal` or `resource:<Resource ID>`), `codes=` (the code types shown). Its figures are the server's own:
+planned % and SPI match `p6_project_summary`. Without an AI client, the
+[p6-dashboard](https://github.com/nizarhamza/p6-dashboard) command line writes the same page, or serves the projects
+of a database or XER files in the browser of this PC.
 
 ## Progress update from Excel or CSV
 
