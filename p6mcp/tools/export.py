@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, get_args
 
 from p6mcp.core import state as _state
 from p6mcp.core.constants import LA_AUTO_DAYS, LA_DAY_GRID_MAX, LA_EXPORT_CAP
 from p6mcp.registry import (
-    ActivityIds, BaselineDates, DateTimeStr, LaGrid, NonNegDays, Period, ProjectId, _tool, TrendProjects, WindowWeeks,
+    ActivityIds, BaselineDates, CodeTypeNames, DateTimeStr, HtmlWeight, LaGrid, NonNegDays, Period, ProjectId, _tool,
+    TrendProjects, WindowWeeks,
 )
 from p6mcp.core.db import (_act_view, _alive, _all_rows, _baseline_pid, _cols, _connect, _db_dt, _parse_dt,
                           _project_id)
@@ -23,6 +24,9 @@ from p6mcp.core.xer import _export_target
 from p6mcp.core.dashboard import (
     DASH_ACT_CAP, _dash_book, _dash_brand, DASH_MILESTONES_MAX, _dash_read, DASH_WBS_ROWS, _la_book, _openpyxl,
 )
+from p6mcp.core.htmldash.extract import (EPOCH as EPOCH_HTML, ExtractError as _HtmlError,
+                                         build_dataset as _html_dataset)
+from p6mcp.core.htmldash.render import render as _html_render
 from p6mcp.core.word import REPORT_MAX_CHARS, _dash_docx, _docx, _report_doc, _save_docx, _template_bytes
 from p6mcp.tools.read import p6_critical_path
 from p6mcp.tools.analysis import p6_health_check
@@ -277,6 +281,95 @@ def p6_export_lookahead(project: ProjectId, path: str, weeks: WindowWeeks = 3, f
     if la["code_filter"]:
         res["code_filter"] = la["code_filter"]
     return res
+
+
+def _html_headline(d: dict) -> dict:
+    """Headline figures of a dashboard dataset, as the page shows them."""
+    t, p = d["totals"], d["project"]
+
+    def pct(a: float, b: float) -> Optional[float]:
+        return round(100 * a / b, 1) if b else None
+
+    head = {"planned_pct": pct(t["pv"], t["bl_budget"]), "earned_pct": pct(t["earned"], t["budget"]),
+            "spi": round(t["earned"] / t["pv"], 2) if t["pv"] else None,
+            "finish_variance_wd": p["slip_wd"], "must_finish_variance_wd": p["must_wd"]}
+    day = {k: (EPOCH_HTML + timedelta(days=p[k])).strftime("%Y-%m-%d") if p[k] is not None else None
+           for k in ("dd", "finish", "bl_finish", "must_finish")}
+    head.update(data_date=day["dd"], forecast_finish=day["finish"], baseline_finish=day["bl_finish"],
+                must_finish=day["must_finish"])
+    if d["cost"]:
+        f = d["cost"]["fields"]
+        tot = {k: sum(a[f.index(k)] for a in d["cost"]["acts"] if a) for k in ("bac", "ev", "ac", "rem")}
+        head["cost"] = {"currency": d["cost"]["currency"], "bac": round(tot["bac"], 2),
+                        "cpi": round(tot["ev"] / tot["ac"], 2) if tot["ac"] else None,
+                        "eac": round(tot["ac"] + tot["rem"], 2)}
+    return head
+
+
+@_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})
+def p6_export_html_dashboard(project: ProjectId, path: str, baseline: Optional[ProjectId] = None,
+                             weight: HtmlWeight = "auto", codes: Optional[CodeTypeNames] = None,
+                             near_critical_days: NonNegDays = 10, overwrite: bool = False) -> dict:
+    """Write an interactive performance dashboard of a project to path (.html, in an existing folder; an existing
+    file only with overwrite=True); the database is never written. One self-contained page that opens offline in
+    any browser: overview, S-curves, schedule, WBS, activity codes, cost and labor, resources, critical path and
+    relationships, light and dark themes, printable. baseline= Project ID (default the project baseline). weight:
+    auto (budgeted units, else cost), units, cost, duration, equal or resource:<Resource ID>. codes= activity code
+    type names to show (default every type assigned). Reschedule in P6 first. Result: headline figures, notes."""
+    near = float(near_critical_days)
+    if not math.isfinite(near) or near < 0:
+        raise ValueError(_t("near_critical_days must be 0 or more"))
+    names = None
+    if codes is not None:
+        names = list(dict.fromkeys(str(c).strip() for c in ([codes] if isinstance(codes, str) else codes)))
+        if not names or not all(names):
+            raise ValueError(_t("codes must list activity code type names"))
+    if not (isinstance(path, str) and path.lower().endswith((".html", ".htm"))):
+        raise ValueError(_t("Export path must end with .html: {path!r}", path=path))
+    path = _export_target(path, os.path.splitext(path)[1].lower())
+    if os.path.exists(path) and not overwrite:
+        raise ValueError(_t("{path} already exists: pass overwrite=True to replace it, or choose another path.",
+                            path=path))
+    xer = bool(_state.SETTINGS.xer_files)  # XER-only mode
+    source = (", ".join(os.path.basename(f) for f in _state.SETTINGS.xer_files) if xer
+              else os.path.basename(_state.DB_PATH))
+    con = _connect()
+    pid = _project_id(con, project)
+    con.execute("BEGIN")  # every figure of the page from one snapshot
+    try:
+        try:
+            data = _html_dataset(con, project, baseline, weight, names, near, source=source,
+                                 source_kind="xer" if xer else "sqlite")
+        except _HtmlError as e:
+            raise ValueError(str(e)) from None
+        state = _schedule_state(con, pid)
+    finally:
+        con.rollback()
+    text = _html_render(data)
+    tmp = path + ".tmp"
+    try:  # written beside the target, then swapped in: a failed export leaves the old file intact
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except PermissionError as e:
+        raise ValueError(_t("Cannot write {path}: close it, then export again ({strerror})",
+                            path=path, strerror=e.strerror)) from None
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    warnings = []
+    if state.get("stale"):
+        warnings.append(_t("{project} was changed by this server after its last F9: the page shows the values of "
+                           "that F9.", project=project))
+    return {"path": path, "format": "html", "size_bytes": len(text.encode("utf-8")), "project": project,
+            "baseline": data["baseline"] and data["baseline"]["id"],
+            "weight": data["meta"]["weight"]["label"],
+            "counts": {"activities": len(data["acts"]), "wbs": len(data["wbs"]), "relationships": len(data["links"]),
+                       "code_types": len(data["codes"]), "resources": len(data["rsrc"] or [])},
+            "headline": _html_headline(data), "notes": data["meta"]["notes"], "warnings": warnings,
+            "schedule_state": state,
+            "note": _t("Values of the last F9 in P6. The page needs no server or internet connection: open it in a "
+                       "browser, or share the file.")}
 
 
 @_tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False})

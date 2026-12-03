@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="MCP for Primavera P6">
+<title>__TITLE__</title>
+<script>
+try { const t = localStorage.getItem('p6dash-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="mast">
+    <div>
+      <h1 id="m-name"></h1>
+      <div class="ids" id="m-ids"></div>
+    </div>
+    <div class="side">
+      <div class="dd"><div class="kicker">Data date</div><div class="v" id="m-dd"></div><span class="flag" id="m-flag"></span></div>
+      <button class="iconbtn" id="theme" type="button"></button>
+      <button class="iconbtn" id="print" type="button">Print</button>
+    </div>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" data-view="overview" aria-selected="true">Overview</button>
+    <button class="tab" role="tab" data-view="progress" aria-selected="false">Progress &amp; SPI</button>
+    <button class="tab" role="tab" data-view="cost" id="tab-cost" aria-selected="false" hidden>Cost</button>
+    <button class="tab" role="tab" data-view="resources" id="tab-resources" aria-selected="false" hidden>Resources</button>
+    <button class="tab" role="tab" data-view="path" id="tab-path" aria-selected="false" hidden>Critical path</button>
+    <button class="tab" role="tab" data-view="wbs" aria-selected="false">WBS</button>
+    <button class="tab" role="tab" data-view="breakdown" aria-selected="false">Breakdown</button>
+    <button class="tab" role="tab" data-view="activities" aria-selected="false">Activities</button>
+    <button class="tab" role="tab" data-view="milestones" aria-selected="false">Milestones</button>
+  </nav>
+  <div class="fbar" id="fbar" aria-label="Filters"></div>
+  <main class="view" id="view" role="tabpanel"></main>
+  <footer class="foot" id="foot"></footer>
+</div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="dr-title">
+  <button class="iconbtn close" type="button" id="dr-close">Close</button>
+  <div id="dr-body"></div>
+</aside>
+<div class="tip" id="tip" role="status"></div>
+<script>window.P6DASH = "__DATA__";</script>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>

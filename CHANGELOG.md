@@ -5,6 +5,18 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Added
+
+- Interactive HTML dashboard: new tool `p6_export_html_dashboard` (84 tools) writes one self-contained `.html` page
+  of a project that opens offline in any browser and can be shared as a file: overview cards, S-curves (planned,
+  earned, forecast), schedule bars against the baseline, WBS and activity code breakdowns, cost and labor earned
+  value, resources, critical path, float paths and relationships, light and dark themes, a printable A3 layout.
+  `baseline=`, `weight=` (auto: budgeted units, else cost; units, cost, duration, equal or `resource:<Resource
+  ID>`), `codes=` (code types to show), `near_critical_days`. Its figures are the product's own (planned % and SPI
+  in units, finish variance, cost BAC, CPI and EAC match `p6_project_summary`); the result lists them as
+  `headline`. Review profile; remote clients get the page as a one-time download. The page embeds IBM Plex Sans,
+  IBM Plex Mono and Source Serif 4 (SIL Open Font License 1.1, see NOTICE). Built from the p6-dashboard project.
+
 ## [4.2.0] - 2026-12-02
 
 4.2 "Reports": the dashboard as a Word document and any Markdown report as Word, with native charts and your own

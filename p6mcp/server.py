@@ -226,7 +226,9 @@ from p6mcp.tools.admin import (  # noqa: F401  (re-exported)
     p6_set_schedule_options, p6_create_baseline, p6_set_baseline,
 )
 from p6mcp.tools.xer import p6_export_xer, p6_import_xer, p6_inspect_xer  # noqa: F401  (re-exported)
-from p6mcp.tools.export import p6_export_dashboard, p6_export_lookahead, p6_export_report  # noqa: F401  (re-exported)
+from p6mcp.tools.export import (  # noqa: F401  (re-exported)
+    p6_export_dashboard, p6_export_html_dashboard, p6_export_lookahead, p6_export_report,
+)
 from p6mcp.tools.eppm import (  # noqa: F401  (re-exported)
     _eppm_pending, _eppm_profile, _eppm_pull_now, _eppm_pushed_projects, _eppm_pushed_stamps, _eppm_revert,
     _eppm_schedule_lines, _eppm_scheduled, _eppm_secret, _eppm_session, _eppm_targets, p6_eppm_discard,

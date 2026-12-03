@@ -215,7 +215,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 ## Tools
 
 <!-- tools:start -->
-83 tools: 45 read-only (11 of them in the Basic profile), 6 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 40 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
+84 tools: 45 read-only (11 of them in the Basic profile), 7 that write a file, 30 write tools (off by default; a dry run, then your confirmation; a backup first) and 2 that changes the app's own settings. The Review profile offers 41 of them: the read and report tools and the Excel report exports. Generated from the code by `tools/gen_docs.py`.
 
 **Projects and structure**
 
@@ -274,6 +274,7 @@ the [local HTTP transport](#local-http-transport). From the command line (the in
 | `p6_export_dashboard` | Project controls dashboard: Excel (one A3 page with charts, plus detail sheets) or Word (an A4 report with native charts, optionally on your own template) | Writes a file |  | yes |
 | `p6_export_lookahead` | Printable Excel look-ahead: activities by WBS with a day or week bar chart, critical work in red, data date marked | Writes a file |  | yes |
 | `p6_export_report` | A report written in Markdown (a skill's report, a review, minutes) as a Word document, optionally on your own template | Writes a file |  | yes |
+| `p6_export_html_dashboard` | Interactive performance dashboard as one HTML page that opens offline: S-curves, schedule, WBS, codes, cost, resources, critical path, light and dark themes | Writes a file |  | yes |
 
 **Comparison, what-if and risk**
 
@@ -733,7 +734,7 @@ read-only source. Remote clients (claude.ai, ChatGPT) never get this tool.
 
 **What is an MCP server for Primavera P6?**
 MCP (Model Context Protocol) is the open standard AI assistants use to call tools. This server gives an assistant
-76 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
+84 tools that read and analyse Primavera P6 schedules, so you can ask questions in plain language and get answers
 computed from the schedule rather than guessed by the model.
 
 **Can the AI change my schedule?**

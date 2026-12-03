@@ -44,6 +44,7 @@ TOOL_KIND: dict[str, str] = {
     # file output (p6_eppm_pull: the local working copy, the server is only read)
     "p6_export_xer": FILE, "p6_export_dashboard": FILE, "p6_export_lookahead": FILE, "p6_eppm_pull": FILE,
     "p6_export_report": FILE,  # 4.2.0 (F8): a Markdown report as a Word document
+    "p6_export_html_dashboard": FILE,  # 4.3.0: the interactive HTML dashboard
     "p6_pmdb_refresh": FILE,  # the local copy of a P6 Professional SQL Server / Oracle database (read with SELECT only)
     # write
     "p6_update_activities": WRITE, "p6_add_activities": WRITE, "p6_update_assignments": WRITE,
@@ -78,7 +79,8 @@ BASIC_TOOLS = frozenset({
 # the report exports (an Excel workbook at a path the caller names; never p6_export_xer, a full data copy).
 REVIEW_LEFT_OUT = frozenset({"p6_list_backups", "p6_edit_log", "p6_sql_select", "p6_inspect_xer",
                              "p6_eppm_projects", "p6_eppm_status", "p6_shop_search", "p6_shop_get"})
-REVIEW_FILE_TOOLS = frozenset({"p6_export_dashboard", "p6_export_lookahead", "p6_export_report"})
+REVIEW_FILE_TOOLS = frozenset({"p6_export_dashboard", "p6_export_lookahead", "p6_export_report",
+                               "p6_export_html_dashboard"})
 REVIEW_TOOLS = (frozenset(t for t, k in TOOL_KIND.items() if k == READ and t not in REVIEW_LEFT_OUT)
                 | REVIEW_FILE_TOOLS)
 PROFILES = ("basic", "review", "full")  # config.TOOL_PROFILES
@@ -164,11 +166,13 @@ def refusal(tool: str, profile: str, allow_writes: bool, shop: bool = True) -> O
 #   upload page (upload_id instead of a path). p6_import_xer stays a write (remote edits switch and p6:write).
 REMOTE_READ_SCOPE, REMOTE_WRITE_SCOPE = "p6:read", "p6:write"
 LOCAL_PATH_TOOLS = frozenset({"p6_import_xer", "p6_inspect_xer", "p6_export_xer", "p6_export_dashboard",
-                              "p6_export_lookahead", "p6_import_progress", "p6_export_report"})
+                              "p6_export_lookahead", "p6_import_progress", "p6_export_report",
+                              "p6_export_html_dashboard"})
 # file handoff (p6mcp.remote.files): export tool -> file extension; tools that read an uploaded XER
 # (allowed extensions, the first the default: a file_name ending with another one picks it)
 REMOTE_DOWNLOAD_TOOLS = {"p6_export_xer": (".xer",), "p6_export_dashboard": (".xlsx", ".docx"),
-                         "p6_export_lookahead": (".xlsx",), "p6_export_report": (".docx",)}
+                         "p6_export_lookahead": (".xlsx",), "p6_export_report": (".docx",),
+                         "p6_export_html_dashboard": (".html",)}
 REMOTE_UPLOAD_TOOLS = frozenset({"p6_inspect_xer", "p6_import_xer"})
 REMOTE_FILE_TOOLS = frozenset(REMOTE_DOWNLOAD_TOOLS) | REMOTE_UPLOAD_TOOLS
 assert REMOTE_FILE_TOOLS <= LOCAL_PATH_TOOLS

@@ -59,7 +59,8 @@ EXPECTED_NEVER = {"p6_delete_activity", "p6_delete_project", "p6_eppm_push", "p6
                   "p6_import_progress"}  # reads a CSV or Excel file on the PC (the upload page takes an XER only)
 # file handoff (remote_allow_files, off by default): exports through a one-time download link, XER by upload_id
 EXPECTED_FILES = {"p6_export_xer", "p6_export_dashboard", "p6_export_lookahead", "p6_import_xer", "p6_inspect_xer",
-                  "p6_export_report"}  # 4.2.0 (F8): a Markdown report as a Word download
+                  "p6_export_report",  # 4.2.0 (F8): a Markdown report as a Word download
+                  "p6_export_html_dashboard"}  # 4.3.0: the interactive HTML dashboard
 
 
 def test_every_tool_has_a_remote_decision(server):
