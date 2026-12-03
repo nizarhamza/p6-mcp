@@ -220,3 +220,49 @@ def test_dashboard_trend_sheet(demo, tmp_path):
     with pytest.raises(ValueError, match="must be the latest update"):
         demo.s.p6_export_dashboard(PREV, str(tmp_path / "x.xlsx"), trend=[CUR])
     assert not os.path.exists(tmp_path / "x.xlsx")
+
+
+def test_remaining_accuracy(demo):
+    """remaining_accuracy of the previous update against test SQL: its activities in progress (tasks) that the update
+    shows finished, reported remaining hours against the demo calendar's working hours from its data date to that
+    actual finish; the baseline has nothing in progress, the last update nothing after it."""
+    r = demo.call("p6_trend", projects=SERIES, dcma=False)
+    rows = {x["project"]: x for x in r["rows"]}
+    assert rows[CUR]["remaining_accuracy"] is None
+    con = sqlite3.connect(demo.db)
+    con.row_factory = sqlite3.Row
+    q = ("SELECT t.task_code, t.task_name, t.task_type, t.status_code, t.remain_drtn_hr_cnt, t.act_end_date, "
+         "c.clndr_name FROM TASK t JOIN PROJECT p ON p.proj_id = t.proj_id JOIN CALENDAR c ON c.clndr_id = t.clndr_id "
+         "WHERE p.proj_short_name = ? AND t.task_type NOT IN ('TT_LOE', 'TT_WBS')")
+    prev = {x["task_code"]: dict(x) for x in con.execute(q, (PREV,))}
+    cur = {x["task_code"]: dict(x) for x in con.execute(q, (CUR,))}
+    con.close()
+    dd = dt(make_demo.DD_PREV.strftime("%Y-%m-%d %H:%M"))
+    exp, still = [], 0
+    for c, a in prev.items():
+        if a["status_code"] != "TK_Active" or a["task_type"] in ("TT_Mile", "TT_FinMile"):
+            continue
+        fin = dt(cur[c]["act_end_date"]) if c in cur else None
+        if fin is None:
+            still += 1
+            continue
+        assert a["clndr_name"] == make_demo.CAL_NAME  # the demo calendar of wh()
+        taken = make_demo.wh(dd, fin) if fin > dd else 0.0
+        exp.append((c, float(a["remain_drtn_hr_cnt"] or 0), taken))
+    assert len(exp) >= 3 and still >= 1  # the demo has both kinds
+    acc = rows[PREV]["remaining_accuracy"]
+    rep_h, taken_h = sum(e[1] for e in exp), sum(e[2] for e in exp)
+    ratios = [round(e[1] / e[2], 3) for e in exp if e[2] > 0]
+    assert (acc["measured"], acc["still_open_later"]) == (len(exp), still)
+    assert acc["ratio"] == round(rep_h / taken_h, 3) and acc["median_ratio"] == round(statistics.median(ratios), 3)
+    assert acc["reported_d"] == round(sum(round(e[1] / make_demo.HPD, 2) for e in exp), 2)
+    assert acc["taken_d"] == round(sum(round(e[2] / make_demo.HPD, 2) for e in exp), 2)
+    worst = acc["least_realistic"]
+    assert len(worst) == min(5, len(ratios)) and [w["ratio"] for w in worst] == sorted(ratios)[:len(worst)]
+    assert all(w["finished_in"] == CUR for w in worst)
+    assert rows[BL]["remaining_accuracy"]["measured"] == 0 and rows[BL]["remaining_accuracy"]["ratio"] is None
+    assert r["remaining_accuracy"] == {"measured": len(exp), "ratio": acc["ratio"], "median_ratio": acc["median_ratio"],
+                                       "updates_measured": 1}
+    # one page holds the same figures as the full run
+    page = demo.call("p6_trend", projects=SERIES, dcma=False, offset=1, limit=1)
+    assert page["rows"][0]["remaining_accuracy"] == acc and page["remaining_accuracy"] == r["remaining_accuracy"]

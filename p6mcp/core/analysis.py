@@ -764,8 +764,13 @@ INTEGRITY_DEFS = {
                                 "critical_path_type, critical_drtn_hr_cnt) that differ"),
     "calendars_changed": _t("open activities whose calendar changed (by name), and calendars used by open activities "
                          "whose work week or exceptions (holidays) differ from the same calendar of the previous update"),
+    "constraints_changed": _t("open activities whose primary or secondary constraint (type or date) was added, "
+                           "removed or changed, and new open activities that come with a constraint"),
     "deleted_in_progress_or_critical": _t("activities of the previous update missing now that were in progress or "
                                        "critical in it"),
+    "added_in_progress": _t("activities missing from the previous update that come with an actual start already "
+                         "(started_before_previous_data_date: the actual start is before the data date of the "
+                         "previous update, which did not show them)"),
     "data_date": _t("the data date did not move forward since the previous update"),
 }
 assert set(INTEGRITY_DEFS) == set(INTEGRITY_FLAGS)
@@ -961,6 +966,19 @@ def _integrity(con, pid: int, oid: int, near_days: float) -> tuple[dict[str, lis
                 "detail": _join("; ", filter(None, (
                     added and _t("{n} added or changed ({dates})", n=len(added), dates=show(added)),
                     removed and _t("{n} removed ({dates})", n=len(removed), dates=show(removed)))))})
+    for c in sorted(set(A)):
+        a, b = A[c], B.get(c)
+        if summ(a) or not a["op"] or (cst(a) == cst(b) if b is not None else not (a["cstr_type"] or a["cstr_type2"])):
+            continue
+        change = "new_activity" if b is None else "added" if not (b["cstr_type"] or b["cstr_type2"]) else             "removed" if not (a["cstr_type"] or a["cstr_type2"]) else "changed"
+        txt2 = lambda r: _cstr_txt(r["cstr_type"], r["cstr_date"]) + (  # noqa: E731
+            "; " + _t("secondary {constraint}", constraint=_cstr_txt(r["cstr_type2"], r["cstr_date2"]))
+            if r["cstr_type2"] else "")
+        out["constraints_changed"].append({
+            "task_code": c, "task_name": a["task_name"], "change": change,
+            "constraint_before": None if b is None else txt2(b), "constraint_after": txt2(a),
+            "total_float_before_d": None if b is None else _days(b["tf_h"], b["hpd"]),
+            "total_float_after_d": _days(a["tf_h"], a["hpd"])})
     for c in sorted(set(B) - set(A)):
         b = B[c]
         if not summ(b) and (b["status_code"] == "TK_Active" or b["crit"]):
@@ -969,6 +987,15 @@ def _integrity(con, pid: int, oid: int, near_days: float) -> tuple[dict[str, lis
                 "actual_start_before": b["as_d"], "total_float_before_d": _days(b["tf_h"], b["hpd"]),
                 "critical_before": bool(b["crit"])})
     dd_b, dd_a = (prj[p]["last_recalc_date"] for p in (oid, pid))
+    for c in sorted(set(A) - set(B)):
+        a = A[c]
+        if summ(a) or not a["as_d"]:
+            continue
+        out["added_in_progress"].append({
+            "task_code": c, "task_name": a["task_name"], "status_after": a["status_code"],
+            "actual_start_after": a["as_d"], "actual_finish_after": a["af_d"],
+            "started_before_previous_data_date": bool(_db_dt(dd_b) and _db_dt(a["as_d"]) < _db_dt(dd_b)),
+            "remaining_after_d": _days(a["rem_h"], a["hpd"]), "critical_after": bool(a["crit"])})
     dd = {"before": dd_b, "after": dd_a, "delta_cd": cd(_db_dt(dd_b), _db_dt(dd_a)),
           "advanced": bool(dd_a and dd_b and _db_dt(dd_a) > _db_dt(dd_b))}
     if not dd["advanced"]:
