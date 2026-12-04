@@ -525,10 +525,20 @@ def _project_context(cpm: _Cpm, ev: dict) -> dict:
                                "end_activity": cpm.t[cpm.fp["end"]]["task_code"] if cpm.fp["end"] in cpm.t else None}}}
 
 
+def _same_instant(cal, a: datetime, b: datetime) -> bool:
+    """a and b are one work instant written two ways on cal: the end of a work period and the next work start
+    (P6 23.12 wrote a finish bound ending a period as the next work start, later versions as the period end)."""
+    if cal is None or cal.error or a == b:
+        return False
+    lo, hi = min(a, b), max(a, b)
+    return not cal.is_work_time(lo) and cal.prev_work_end(lo) == lo and cal.next_work_start(lo) == hi
+
+
 def _cpm_compare(cpm: _Cpm, res: dict, stale: bool, never: bool = False, ev: Optional[dict] = None) -> dict:
     """Engine results against the stored F9: rows of mismatches with a probable cause and its cause_class
     (_cpm_classify on the evidence ev of _stale_f9; without it only the edit log flag stale is known), match
-    rates. Rows carry _tid (the task_id) for the caller."""
+    rates. A finish that differs only as the two writings of one work instant (_same_instant) is identical, counted
+    in finish_same_instant. Rows carry _tid (the task_id) for the caller."""
     fields = (("es", "early_start_date"), ("ef", "early_end_date"), ("ls", "late_start_date"), ("lf", "late_end_date"))
     T, mism, stats = cpm.t, {}, Counter()
     for n, d in T.items():
@@ -539,6 +549,9 @@ def _cpm_compare(cpm: _Cpm, res: dict, stale: bool, never: bool = False, ev: Opt
                 continue  # late dates of completed activities: not used by float, reported apart
             a, b = res[n][k], d[col]
             if b is None or a is None or abs(a - b) > CPM_TOL:
+                if k in ("ef", "lf") and b is not None and a is not None and _same_instant(d["cal"], a, b):
+                    stats["same_instant"] += 1
+                    continue
                 bad[k] = {"stored": b and _fmt_dt(b), "engine": a and _fmt_dt(a)}
         if not done:
             b, a = d["total_float_hr_cnt"], res[n]["tf_h"]
@@ -572,7 +585,8 @@ def _cpm_compare(cpm: _Cpm, res: dict, stale: bool, never: bool = False, ev: Opt
     return {"rows": rows, "match_rate": rate("open"), "match_rate_completed": rate("completed"),
             "counts": {"open": stats["open"], "open_mismatched": stats["open_bad"], "completed": stats["completed"],
                        "completed_mismatched": stats["completed_bad"],
-                       "completed_late_dates_differing": stats["completed_late_bad"]},
+                       "completed_late_dates_differing": stats["completed_late_bad"],
+                       "finish_same_instant": stats["same_instant"]},
             "cause_counts": {c: cc[c] for c in CAUSE_CLASSES},
             "other_fields": _cpm_other_fields(cpm, res)}
 

@@ -16,6 +16,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ### Fixed
 
+- CPM engine (version 25): a finish-to-finish bound counted on the predecessor's own calendar (no lag, or a lag
+  on the predecessor's calendar) that ends after the successor's working day now finishes the successor at the end
+  of that day, as P6 does, not at its next work start. A lag ending inside a period of a 24-hour or project lag
+  calendar still goes to the next work start (P6 25.12). Found on a real schedule; no change on the parity set.
+- `p6_cpm_validate`: an early or late finish stored at the next work start where the engine finishes at the end
+  of the previous work period (the same instant of work, written that way by P6 23.12) is no longer a mismatch;
+  `counts.finish_same_instant` counts them.
 - `p6_export_html_dashboard` with `weight="cost"`: each activity's weight is now its budgeted cost of assignments
   and expenses, as P6's budgeted total cost. 4.3.0 left the expenses out of the progress percentages (planned,
   earned, SPI and the S-curves) while its cost view counted them. `weight="auto"` counts expenses too when it picks

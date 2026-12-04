@@ -54,7 +54,8 @@ from p6mcp.registry import OosFixAll, OosFixes
 def p6_cpm_validate(project: ProjectId, offset: Offset = 0, limit: Limit = 50) -> dict:
     """Compare this server's CPM engine on the unchanged network with P6's last F9: early and late start and finish
     and total float of open activities (completed: early dates). match_rate = share of open activities identical on
-    all five (dates within a minute, float within 3 minutes); trusted at >= 0.99 (p6_schedule_whatif and DCMA
+    all five (dates within a minute, float within 3 minutes; a finish at a period end or the next work start is one
+    instant, counts.finish_same_instant); trusted at >= 0.99 (p6_schedule_whatif and DCMA
     critical_path_test need it). Page of mismatched activities: differences (stored, engine; also as text),
     probable_cause, cause_class, evidence, inherited_from (the neighbour it inherits from), context (the inputs).
     cause_class: leveled (resource leveling moved the dates: p6_leveling_check), stale_f9 (changed after the last
