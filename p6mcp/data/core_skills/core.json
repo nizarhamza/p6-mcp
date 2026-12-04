@@ -1,92 +1,92 @@
 {
   "schema": 1,
   "catalog": "nizarhamza/p6-mcp-shop",
-  "commit": "c4b8499575b4ae057328cd380528e64cee16bf1a",
+  "commit": "932c5508e5ba47b47856215cc2eaaf9a429b5e37",
   "skills": [
     {
       "name": "baseline-variance",
-      "version": 4,
-      "sha256": "3844cec2fa4f246a93db04cb7bf7df877567464b1d56ef9bcd805705e02943a6"
+      "version": 5,
+      "sha256": "af143a3a0c2dc7f8a640f0124b209465cb2cb9d868407d8ecdaf4f89af00c9e0"
     },
     {
       "name": "delay-whatif",
-      "version": 5,
-      "sha256": "e8ac0559395b70cc789593f148dec282a0dce4b4cee2b8c7b2760ea68cfa9054"
+      "version": 6,
+      "sha256": "cf0e168ebe6b5e8b801b80009c9c5ff26ff715fd23a1d8fd48e7cbad92f4b3b4"
     },
     {
       "name": "export-dashboard",
-      "version": 3,
-      "sha256": "9846e97f164f87d744e1703cf0f759435aa66d38cfe56456f3a6c6f0ac2afd11"
+      "version": 4,
+      "sha256": "1323fdb355de391815be84595fe4a88336494ffe0464c1ad056236f879dd076f"
     },
     {
       "name": "float-near-critical",
-      "version": 4,
-      "sha256": "0d73cc78ad8d694d30d63913971a91dae3d48fb48cf4a7ff02314a5d845936ea"
+      "version": 5,
+      "sha256": "783e3cb076da860d03c4457fa62b2660761a72daa1eb7ae1bc4cbe98c5aca737"
     },
     {
       "name": "list",
-      "version": 4,
-      "sha256": "6669e7ee3fe9eafb79c3d1b864cb60fc0157da8e79c752bf9e3c9eefaf1bce4d"
+      "version": 5,
+      "sha256": "5e79c7c18249c5675c286dcb83550f3db3f98985ba35a4f8d9d945c8964ae779"
     },
     {
       "name": "logic-date-integrity",
-      "version": 4,
-      "sha256": "1ce33ebbcc33d46d24e143362285ef958c7132fed89c259bfadefff14ad7da0f"
+      "version": 5,
+      "sha256": "93b4801c5fae37a8bcfc04cfef6e6b551cd48acf7f62f09caef82443da34e22b"
     },
     {
       "name": "lookahead-brief",
-      "version": 6,
-      "sha256": "afb06a54642cac7c6bb3ab0ebeca91d569254bb6d764954430e07bb5db00e048"
+      "version": 7,
+      "sha256": "6584f89801369cae11d149ba397b47e854516a6800abebf60b089bd53908e205"
     },
     {
       "name": "milestone-tracker",
-      "version": 4,
-      "sha256": "2964fb51d1324405fa3d92b3ad5c5abc9afd4876798940a25ace1e875569292e"
+      "version": 5,
+      "sha256": "c2a26e798d8b39f4b772b4c68cc7f38be6627b1797288546a4dd7124298a5615"
     },
     {
       "name": "progress-earned-value",
-      "version": 5,
-      "sha256": "f6465c06e693a787bca13bb7983d45fb51454d3d04a43b5c753d69647414a746"
+      "version": 6,
+      "sha256": "52327cd37ade326d0e0716d82a07248df0c6e82062abd6cfc696b511815e006f"
     },
     {
       "name": "resource-loading-review",
-      "version": 4,
-      "sha256": "31183293d50667bd34d71b3416f646f4faa49b2eaea06e899de248b2f3bf6fa6"
+      "version": 5,
+      "sha256": "9d416fd1241e92586f986b2230f425d0fb52a54cc2aea59468b5944c2fe09888"
     },
     {
       "name": "resource-wbs-summary",
-      "version": 3,
-      "sha256": "44e1454eb552c480bd471c6015796e3a47b7220e4c430122bde5484e8543f0e8"
+      "version": 4,
+      "sha256": "82dc27acfcf21581162cda98cce2eff6c4ddc1c266e7ba873d9507c4a6e35e6a"
     },
     {
       "name": "schedule-quality-audit",
-      "version": 8,
-      "sha256": "9fd1072305be8eb42c2b9b1d546815acef12813d727292f2ac11a2d226bb7019"
+      "version": 9,
+      "sha256": "f44d23d944c9c3f4992ac0187c99a24c6f627f57665c49bacd78947573fd1182"
     },
     {
       "name": "schedule-risk",
-      "version": 5,
-      "sha256": "3c2928b40c66d7acd8e57094e4ade9684edd3397986c1cb30c3fa6d3080c92bf"
+      "version": 6,
+      "sha256": "301b307aa4d9bc631ae8bac1e56d6394ece43bfb0722699dac85aad0f84fd510"
     },
     {
       "name": "time-impact-analysis",
-      "version": 4,
-      "sha256": "ff3796b00735b444e653ccf9117a68d6ed63d155eba401920d17fd895dbdd791"
+      "version": 5,
+      "sha256": "d5205f37ebe61dccbbc2e838a34f553c2893d596283805deb7e503ebb163af8d"
     },
     {
       "name": "trend-report",
-      "version": 3,
-      "sha256": "7042466072758bfaa76eec9991985270dce12e9567f8b110e3dc0ddd395adb0a"
+      "version": 4,
+      "sha256": "43ee193c08dd589d3bfabfc99b6585303a7c3d389b9f88c122f61cdbdffc810b"
     },
     {
       "name": "update-import-safely",
-      "version": 4,
-      "sha256": "7c4e405ea15c16fe75cc144d22b64f552f89ea6d89ff22a11f9c893e05b7e962"
+      "version": 5,
+      "sha256": "3ec83215ddeb89d124a96c9b13e94d2573e8c72759d283c96bb1aecf341cb6fe"
     },
     {
       "name": "update-integrity-audit",
-      "version": 5,
-      "sha256": "fa71e3ba4cc7f723c1be23fe1912f3498a5752b9e6ee933b559d5dd3654578f2"
+      "version": 7,
+      "sha256": "12ffac2974bd664f06ffdb7a47dbbfbc1252283d4c0ea296b9df1d65ad399590"
     },
     {
       "name": "weekly-update-review",
