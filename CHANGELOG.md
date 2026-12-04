@@ -5,6 +5,15 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Added
+
+- The CPM engine computes the remaining dates an F9 writes on each resource assignment of an open activity
+  (`_Cpm.assignment_dates`: start, finish, late start, late finish and the planned dates of a not started one),
+  measured on a database diff around an F9 in P6 25.12: the assignment lag, its own units per hour, the span P6
+  keeps for an assignment without units per hour, a started assignment with a lag ending with its activity, and the
+  resource calendar of a resource dependent activity. It matches P6 on every assignment of the parity set whose
+  activity matches. No tool shows these dates yet: they are a step toward rescheduling without P6.
+
 ### Fixed
 
 - `p6_export_html_dashboard` with `weight="cost"`: each activity's weight is now its budgeted cost of assignments
