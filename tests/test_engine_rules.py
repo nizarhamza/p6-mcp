@@ -100,3 +100,67 @@ def test_free_float_paths_start_from_the_latest_early_finish():
     acts = {"L1": _day(0), "L2": _day(3), "S1": _day(1)}
     got = _network(acts, [("L1", "L2", "PR_FS")], total=False, tf={"S1": -8.0})
     assert got["L2"] == (1, 2) and got["L1"] == (1, 1) and got["S1"] == (2, 1)
+
+
+# ---------------------------------------------------------------- assignment dates (D10 gate G3, P6 sample G2)
+def _asg(task_type: str = "TT_Task", status: str = "TK_NotStart", res: dict = None, cals: dict = None, **a):
+    """assignment_dates of one activity on SIX with one assignment (keys of a: TASKRSRC columns)."""
+    cpm = object.__new__(E._Cpm)
+    cpm.t = {1: {"task_id": 1, "task_code": "A", "status_code": status, "task_type": task_type, "cal": SIX,
+                 "rem": 16.0}}
+    cpm.cals = cals or {}
+    row = {"taskrsrc_id": 10, "task_id": 1, "rsrc_clndr_id": None, "remain_qty": 16, "remain_qty_per_hr": 1,
+           "relag_drtn_hr_cnt": 0, "restart_date": None, "reend_date": None, "target_start_date": None,
+           "target_end_date": None, "act_start_date": None}
+    row.update(a)
+    cpm.asg = [row]
+    r = res or {"rs": MON.replace(hour=8), "rf": MON.replace(hour=8) + timedelta(days=1, hours=8),
+                "rls": MON.replace(hour=8) + timedelta(days=3), "rlf": MON.replace(hour=16) + timedelta(days=4)}
+    return cpm.assignment_dates({1: r})[10]
+
+
+def test_an_assignment_runs_its_units_per_hour_from_the_activity_start():
+    # 8 units at 2 per hour: 4 hours of the activity's 16; late start = the activity's late finish less 4 hours
+    o = _asg(remain_qty=8, remain_qty_per_hr=2)
+    assert (o["rs"], o["rf"]) == (MON.replace(hour=8), MON.replace(hour=12))
+    assert (o["ps"], o["pf"]) == (o["rs"], o["rf"])
+    fri = MON + timedelta(days=4)
+    assert (o["rls"], o["rlf"]) == (fri.replace(hour=12), fri.replace(hour=16))
+
+
+def test_an_assignment_lag_delays_its_start_and_finish():
+    o = _asg(relag_drtn_hr_cnt=8)
+    assert (o["rs"], o["rf"]) == ((MON + timedelta(days=1)).replace(hour=8), (MON + timedelta(days=2)).replace(hour=16))
+    # the late start does not count the lag
+    assert o["rls"] == (MON + timedelta(days=3)).replace(hour=8)
+
+
+def test_an_assignment_without_units_per_hour_keeps_its_stored_span():
+    # zero units: P6 keeps the 7 hours it stored (Monday 08:00 to 15:00) when the activity moves to Tuesday
+    tue = MON + timedelta(days=1)
+    o = _asg(remain_qty=0, remain_qty_per_hr=0, restart_date=MON.replace(hour=8), reend_date=MON.replace(hour=15),
+             res={"rs": tue.replace(hour=8), "rf": tue.replace(hour=16), "rls": None, "rlf": None})
+    assert (o["rs"], o["rf"]) == (tue.replace(hour=8), tue.replace(hour=15))
+
+
+def test_a_started_assignment_with_a_lag_ends_with_its_activity():
+    wed = MON + timedelta(days=2)
+    res = {"rs": MON.replace(hour=8), "rf": wed.replace(hour=16), "rls": None, "rlf": None}
+    o = _asg("TT_Task", "TK_Active", res, remain_qty=8, relag_drtn_hr_cnt=40, act_start_date=SAT)
+    assert (o["rs"], o["rf"]) == (wed.replace(hour=8), wed.replace(hour=16))
+    o = _asg("TT_Task", "TK_Active", res, remain_qty=40, relag_drtn_hr_cnt=40, act_start_date=SAT)
+    assert (o["rs"], o["rf"]) == (MON.replace(hour=8), wed.replace(hour=16))  # more work than the span
+    assert "ps" not in o
+
+
+def test_a_resource_dependent_assignment_runs_on_its_resource_calendar():
+    o = _asg("TT_Rsrc", rsrc_clndr_id=3, cals={3: H24}, remain_qty=30)
+    assert (o["rs"], o["rf"]) == (MON.replace(hour=8), (MON + timedelta(days=1)).replace(hour=14))
+
+
+def test_an_assignment_late_start_on_the_activity_late_start_takes_its_value():
+    # the activity's late start is Saturday 16:00 (a period end); the assignment's lands on the same work instant
+    res = {"rs": MON.replace(hour=8), "rf": MON.replace(hour=16), "rls": SAT.replace(hour=16),
+           "rlf": MON.replace(hour=16)}
+    o = _asg(res=res, remain_qty=8)
+    assert o["rls"] == SAT.replace(hour=16)

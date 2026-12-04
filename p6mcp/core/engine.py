@@ -639,7 +639,7 @@ class _Cpm:
         if acols:
             want = ("taskrsrc_id", "task_id", "rsrc_id", "rollup_dates_flag", "remain_qty", "remain_qty_per_hr",
                     "relag_drtn_hr_cnt", "target_lag_drtn_hr_cnt", "restart_date", "reend_date",
-                    "target_start_date", "target_end_date")
+                    "target_start_date", "target_end_date", "act_start_date")
             sel = ", ".join(f"a.{c}" if c in acols else f"NULL AS {c}" for c in want)
             rj = ("LEFT JOIN RSRC rs ON rs.rsrc_id = a.rsrc_id", "rs.clndr_id") if "clndr_id" in rcols \
                 else ("", "NULL")
@@ -839,26 +839,73 @@ class _Cpm:
             if d is None:
                 continue
             rd = d["task_type"] == "TT_Rsrc"
-            rc = self.cals.get(a["rsrc_clndr_id"])
-            cal = rc if rd and rc is not None and not rc.error else self._time(d)
-            rate = float(a["remain_qty_per_hr"] or 0)
-            work = None
-            if rate > 0:
-                work = _h2m(float(a["remain_qty"] or 0) / rate)
-            elif a["restart_date"] is not None and a["reend_date"] is not None:
-                work = _wm(cal, a["restart_date"], a["reend_date"])
-            elif d["status_code"] == "TK_NotStart" and a["target_start_date"] is not None \
-                    and a["target_end_date"] is not None:
-                work = _wm(cal, a["target_start_date"], a["target_end_date"])
-            elif d["status_code"] == "TK_Active":
-                work = _h2m(d["rem"])
-            work = work or 0
+            cal = self._a_cal(a, d)
+            work = self._a_work_of(a, d, cal)
             if rd and a["rollup_dates_flag"] == "Y" and d["status_code"] != "TK_Complete":
                 drv.setdefault(d["task_id"], []).append((cal, work, _h2m(a["relag_drtn_hr_cnt"]) if rd else 0))
             lag = _h2m(a["relag_drtn_hr_cnt"]) if float(a["target_lag_drtn_hr_cnt"] or 0) == 0 else 0
             alag[d["task_id"]] = min(alag[d["task_id"]], lag) if d["task_id"] in alag else lag
         return {"order": order, "by_s": by_s2, "by_p": by_p2, "links": sorted(links, key=lambda e: e[3]),
                 "ext_p": ext_p, "ext_s": ext_s, "drv": drv, "alag": alag}
+
+    # ------------------------------------------------------------------ assignment dates
+    def _a_cal(self, a: dict, d: dict):
+        """Calendar an assignment is laid on: its resource's for a resource dependent activity, else the
+        activity's (a task dependent activity's assignments follow the activity calendar)."""
+        rc = self.cals.get(a["rsrc_clndr_id"])
+        return rc if d["task_type"] == "TT_Rsrc" and rc is not None and not rc.error else self._time(d)
+
+    @staticmethod
+    def _a_work_of(a: dict, d: dict, cal) -> int:
+        """Remaining work of an assignment in minutes: remaining units / units per hour, else (no rate) the span
+        of its stored remaining dates, which F9 keeps (P6 sample G2: zero units keep their span)."""
+        rate = float(a["remain_qty_per_hr"] or 0)
+        work = None
+        if rate > 0:
+            work = _h2m(float(a["remain_qty"] or 0) / rate)
+        elif a["restart_date"] is not None and a["reend_date"] is not None:
+            work = _wm(cal, a["restart_date"], a["reend_date"])
+        elif d["status_code"] == "TK_NotStart" and a["target_start_date"] is not None \
+                and a["target_end_date"] is not None:
+            work = _wm(cal, a["target_start_date"], a["target_end_date"])
+        elif d["status_code"] == "TK_Active":
+            work = _h2m(d["rem"])
+        return work or 0
+
+    def assignment_dates(self, res: dict) -> dict[int, dict]:
+        """Remaining dates F9 writes on each assignment of an open activity, from the activity results of
+        run(): {taskrsrc_id: {rs, rf, rls, rlf[, ps, pf]}} (ps / pf: planned dates of a not started activity's
+        assignment, equal to its remaining dates). Rules of the P6 sample G2 (D10): the assignment starts at the
+        activity's remaining start plus its remaining lag and runs its own work (units / units per hour) on the
+        activity calendar, or on its resource's calendar for a resource dependent activity; a started assignment
+        with a remaining lag ends with the activity instead; its late finish is the activity's and its late start
+        that finish less its work (the lag not counted)."""
+        out: dict[int, dict] = {}
+        for a in self.asg:
+            d = self.t.get(a["task_id"])
+            r = res.get(a["task_id"]) if d is not None else None
+            if r is None or d["status_code"] == "TK_Complete" or r.get("rs") is None:
+                continue
+            cal = self._a_cal(a, d)
+            work = self._a_work_of(a, d, cal)
+            lag = _h2m(a["relag_drtn_hr_cnt"])
+            if lag > 0 and a["act_start_date"] and r.get("rf") is not None:
+                # a started assignment with a remaining lag ends with its activity and starts its work before
+                # that end, not before the activity's remaining start (private oracles, 62 of 62)
+                start = max(self._a_start(cal, r["rs"], 0), cal.next_work_start(_shift_w(cal, r["rf"], -work)))
+                o = {"rs": start, "rf": r["rf"], "rls": None, "rlf": None}
+            else:
+                start = self._a_start(cal, r["rs"], lag)
+                o = {"rs": start, "rf": _shift_w(cal, start, work), "rls": None, "rlf": None}
+            if r.get("rlf") is not None:
+                lf = cal.prev_work_end(r["rlf"]) if d["task_type"] == "TT_Rsrc" else r["rlf"]
+                o["rls"], o["rlf"] = _shift_w(cal, lf, -work), lf
+                if r.get("rls") is not None and _wm(cal, r["rls"], o["rls"]) == 0:
+                    o["rls"] = r["rls"]  # the same instant in work time: P6 writes the activity's (a period end)
+            if d["status_code"] == "TK_NotStart":
+                o["ps"], o["pf"] = o["rs"], o["rf"]
+            out[a["taskrsrc_id"]] = o
+        return out
 
     # ------------------------------------------------------------------ driving assignments (resource dependent)
     @staticmethod
