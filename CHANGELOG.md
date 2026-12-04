@@ -5,6 +5,14 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-04
+
+4.4: engine and validation fixes found on real schedules. The CPM engine (version 25) finishes an activity as P6
+does when a finish-to-finish bound on the predecessor's calendar ends after its working day, `p6_cpm_validate` no
+longer flags a finish P6 23.12 wrote as the next work start, the HTML dashboard's cost weight counts expenses, and
+the engine computes the dates an F9 writes on each resource assignment. Nothing is removed or renamed: 4.3 calls work
+as they did. 84 tools.
+
 ### Added
 
 - The CPM engine computes the remaining dates an F9 writes on each resource assignment of an open activity
@@ -27,6 +35,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
   and expenses, as P6's budgeted total cost. 4.3.0 left the expenses out of the progress percentages (planned,
   earned, SPI and the S-curves) while its cost view counted them. `weight="auto"` counts expenses too when it picks
   between units and cost: a project with expenses and no budgeted units now gets the cost weight.
+
+### Changed
+
+- The core skills bundled for offline first starts are those of the skill shop at release time (18 skills, checked
+  against 4.3.0; update-integrity-audit reports the activities added in progress and the changed constraints).
 
 ## [4.3.0] - 2026-12-03
 
