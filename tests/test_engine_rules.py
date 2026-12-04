@@ -6,17 +6,17 @@ from datetime import datetime, timedelta
 import pytest
 
 DAY = ((8 * 60, 16 * 60),)
-E = SIX = SEVEN = H24 = None
+E = E_cal = SIX = SEVEN = H24 = None
 
 
 @pytest.fixture(autouse=True)
 def _engine(server):
     """p6mcp is imported through the server fixture (its environment set first), never at collection: an
     import here would load the package with this PC's own configuration for the tests that follow."""
-    global E, SIX, SEVEN, H24
+    global E, E_cal, SIX, SEVEN, H24
     from p6mcp.core import engine
     from p6mcp.core.calendar import _Cal
-    E = engine
+    E, E_cal = engine, _Cal
     SIX = _Cal(1, "6-day 08-16", 8, (DAY, DAY, DAY, DAY, DAY, DAY, ()), {})  # Monday to Saturday
     SEVEN = _Cal(2, "7-day 08-16", 8, (DAY,) * 7, {})
     H24 = _Cal(3, "24 hours", 24, (((0, 24 * 60),),) * 7, {})
@@ -45,6 +45,20 @@ def test_a_bound_inside_a_period_of_its_calendar_is_not_an_end():
     assert not E._ends(H24, SUN.replace(hour=3))
     assert not E._ends(SEVEN, SUN.replace(hour=12))
     assert E._ends(SEVEN, SUN.replace(hour=16))
+
+
+def test_a_bound_inside_a_predecessor_period_is_laid_back_when_counted_on_its_calendar():
+    # an FF lag on the predecessor's calendar (08:00 to 17:00) ends Monday 16:15, after the successor's day
+    # (08:00 to 16:00) ends: P6 finishes the successor Monday 16:00 (real update, P6 15.2 export), not Tuesday
+    nine = E_cal(4, "5-day 08-17", 9, ((((8 * 60, 17 * 60),),) * 5) + ((), ()), {})
+    b = MON.replace(hour=16, minute=15)
+    assert not E._ends(nine, b)
+    assert E._fbo(SIX, E._lfb(SIX, nine, nine, b)) == MON.replace(hour=16)
+    # the same instant counted on a 24-hour lag calendar keeps the next work start (P6 25.12 rel-lagcal-24h)
+    assert E._lfb(SIX, H24, nine, b) == b
+    assert E._fbo(SIX, E._lfb(SIX, H24, nine, b)) == MON.replace(hour=8) + timedelta(days=1)
+    # a lag calendar that is not the predecessor's still lays back a bound ending one of its periods
+    assert E._lfb(SIX, SEVEN, nine, SUN.replace(hour=16)) == SAT.replace(hour=16)
 
 
 def _day(k: int, start: int = 8, finish: int = 16):

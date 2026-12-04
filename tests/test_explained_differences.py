@@ -134,6 +134,17 @@ def test_same_inputs_another_result_is_engine_or_unknown(p6):
     assert v["trusted"] is False and p6.s.CPM_TRUST == 0.99
 
 
+def test_a_finish_at_the_next_work_start_is_the_same_instant(p6):
+    # A1060 finishes Friday 17:00, the end of its last period; P6 23.12 wrote such a finish as Monday 08:00
+    write(p6, "UPDATE TASK SET early_end_date = '2026-03-09 08:00:00' WHERE task_code = 'A1060'")
+    v = validate(p6)
+    assert v["match_rate"] == 1.0 and row(v, "A1060") == {} and v["counts"]["finish_same_instant"] == 1
+    write(p6, "UPDATE TASK SET early_end_date = '2026-03-09 09:00:00' WHERE task_code = 'A1060'")  # an hour of work
+    v = validate(p6)
+    assert row(v, "A1060")["differences"] == {"ef": {"stored": "2026-03-09 09:00:00", "engine": "2026-03-06 17:00:00"}}
+    assert v["counts"]["finish_same_instant"] == 0
+
+
 def test_whatif_no_change_no_flag_and_dcma_as_the_health_check(p6):
     before = p6.hash()
     w = whatif(p6, [{"op": "update_link", "predecessor_code": "A1010", "successor_code": "A1020", "lag_days": 0}])

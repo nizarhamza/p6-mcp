@@ -427,7 +427,7 @@ def _transitive(net: _Net) -> dict[int, str]:
 
 # ----------------------------------------------------------------- CPM engine (read-only what-if)
 # Forward and backward pass of one project in memory, from the data as stored (nothing is written). Its rules are
-# measured against P6 25.12 F9 results (ENGINE_VERSION 24)
+# measured against P6 25.12 F9 results (ENGINE_VERSION 25)
 # on 107 parity cases plus anonymized real projects (0 differences on every compared field; oracle test:
 # test_p6_engine_parity.py). Durations and lags are whole minutes (hours x 60, rounded half to even).
 #   * every status is placed (retained logic): a completed activity sits at the latest of the data date and
@@ -438,10 +438,11 @@ def _transitive(net: _Net) -> dict[int, str]:
 #     flags Y) ignore the predecessors of an in-progress activity forward; progress override alone also drops
 #     those links backward; actual dates bound FS/SS links into an in-progress activity from its actual start.
 #   * a not started activity starts no earlier than the project planned start, an in-progress one no earlier
-#     than its resume date; link finish bounds are laid on the activity calendar: one that ends a work period
-#     of its own calendar (the predecessor's, or the lag calendar for a lagged link) is kept in work time, else
-#     moved back to the previous work end; any other is kept when work runs just before it, else moved to the
-#     next work start; late start bounds kept inside a period, else the previous end.
+#     than its resume date; link finish bounds are laid on the activity calendar: one in the predecessor's own
+#     work time (no lag, or a lag on the predecessor's calendar) or one that ends a work period of the lag
+#     calendar is kept in work time, else moved back to the previous work end; any other (a lag ending inside
+#     a period of a 24-hour, project or successor lag calendar) is kept when work runs just before it, else
+#     moved to the next work start; late start bounds kept inside a period, else the previous end.
 #   * open ends (and every late finish) are bounded by the must finish by date when set, else the project
 #     early finish; sched_open_critical_flag makes an activity without successor finish late at its early
 #     finish. Constraints as P6 25.12 lays them (forward: not started activities only; mandatory pairs).
@@ -463,7 +464,9 @@ CPM_TRUST = 0.99  # match rate on open activities needed to trust what-if result
 # 23: the rules measured on the P6 25.12 parity cases (tests/parity).
 # 24: finish bounds that end a work period laid back on the successor's calendar, float path order on ties
 #     (measured on real P6 15.2 to 25.12 schedules).
-ENGINE_VERSION = 24
+# 25: a finish bound in the predecessor's own work time is laid back even inside one of its periods (an FF lag
+#     on the predecessor's calendar ending after the successor's day ends).
+ENGINE_VERSION = 25
 _NEG, _POS = datetime.min, datetime.max  # no bound (forward, backward)
 _DT_EPOCH = datetime(1899, 12, 30)
 _CS_START = {"CS_MSO", "CS_MSOA", "CS_MSOB", "CS_MANDSTART"}  # constraints of the start (a finish milestone ignores them)
@@ -531,12 +534,23 @@ def _fbo(cal, b: datetime) -> datetime:
 
 
 def _fbz(cal, b: datetime) -> datetime:
-    """A finish bound that ends a work period of its own calendar, laid on the successor's calendar: kept in
-    work time, else the previous work end. P6 finishes the successor at the end of its last period, not at its
-    next work start (real schedules: an FF from a 7-day predecessor ending on the successor's day off, an FF
-    lag ending at 17:00 on the lag calendar for a successor whose day ends at 16:00). A bound inside a period
-    of its own calendar (24-hour lag calendar) takes _fbo."""
+    """A finish bound in the predecessor's own work time (no lag, or a lag on its calendar), or one that ends a
+    work period of the lag calendar, laid on the successor's calendar: kept in work time, else the previous work
+    end. P6 finishes the successor at the end of its last period, not at its next work start (real schedules: an
+    FF from a 7-day predecessor ending on the successor's day off, an FF lag ending at 17:00 on the lag calendar
+    for a successor whose day ends at 16:00, an FF lag on the predecessor's calendar ending at 16:15 for a
+    successor whose day ends at 16:00). A lag ending inside a period of a 24-hour, project or successor lag
+    calendar takes _fbo (P6 25.12 parity cases rel-lagcal-24h and rel-lagcal-proj). P6 23.12 still wrote the
+    next work start for a bound ending a period (3 real updates): not modelled, p6_cpm_validate takes both
+    writings of that instant as equal."""
     return b if cal.is_work_time(b) else cal.prev_work_end(b)
+
+
+def _lfb(cal, own, pred_cal, b: datetime) -> datetime:
+    """A link finish bound b laid on the successor's calendar cal before _fbo: own is the calendar b was counted
+    on (the lag calendar of a lagged link, else the predecessor's pred_cal). Laid back by _fbz when own is the
+    predecessor's calendar or b ends one of own's work periods, else left to _fbo."""
+    return _fbz(cal, b) if own is pred_cal or _ends(own, b) else b
 
 
 def _ends(cal, b: datetime) -> bool:
@@ -996,8 +1010,8 @@ class _Cpm:
                         if sb is None or b > sb:
                             sb = b
                     else:
-                        if _ends(e[1] if e[4] and not e[5] else self._time(T[e[0]["pred"]]), b):
-                            b = _fbz(time, b)
+                        pt = self._time(T[e[0]["pred"]])
+                        b = _lfb(time, e[1] if e[4] and not e[5] else pt, pt, b)
                         if lfb is None or b > lfb:
                             lfb = b
                 for e in plan["ext_p"].get(n, ()):
@@ -1103,8 +1117,8 @@ class _Cpm:
                 if b is None:
                     continue
                 if how == "finish":
-                    own = e[1] if e[4] and not e[5] else self._time(self.t[e[0]["pred"]])
-                    laid = _fbo(time, _fbz(time, b) if _ends(own, b) else b)
+                    pt = self._time(self.t[e[0]["pred"]])
+                    laid = _fbo(time, _lfb(time, e[1] if e[4] and not e[5] else pt, pt, b))
                 else:
                     laid = b
                 if abs(laid - date) <= CPM_TOL or (to_ws and time.next_work_start(laid) == date):
