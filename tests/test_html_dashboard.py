@@ -203,6 +203,40 @@ def test_cost_weight_counts_expenses_as_the_cost_view(p6, tmp_path):
     assert total_ok(d)
 
 
+def upper_case_columns(p6) -> None:
+    """Rebuild every table of the fixture with its column names in upper case, as P6 declares them in a real
+    database (the fixture declares them in lower case)."""
+    con = sqlite3.connect(p6.db)
+    tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    assert not con.execute("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('index', 'view', 'trigger') "
+                           "AND sql IS NOT NULL").fetchone()[0]  # nothing else to rebuild
+    for t in tables:
+        cols = [(r[1], r[2]) for r in con.execute(f"PRAGMA table_info({t})")]
+        con.execute(f"CREATE TABLE {t}__up ({', '.join(f'{c.upper()} {k}' for c, k in cols)})")
+        con.execute(f"INSERT INTO {t}__up SELECT * FROM {t}")
+        con.execute(f"DROP TABLE {t}")
+        con.execute(f"ALTER TABLE {t}__up RENAME TO {t}")
+    con.commit()
+    con.close()
+    p6.s._cols_cache.clear()
+    p6.s._schema_cache.clear()
+    p6.set(trusted_schemas=[fingerprint(p6.db)])
+
+
+@pytest.mark.parametrize("weight", ["auto", "equal"])
+def test_upper_case_columns_as_p6(p6, tmp_path, weight):
+    """A real P6 database declares its columns in upper case: rows read as dicts must still find the data date,
+    the project calendar and the activity fields (4.3.0 and 4.4.0 refused every real project: 'no data date')."""
+    setup(p6)
+    _, _, lower = export(p6, tmp_path, "lower.html", weight=weight)
+    upper_case_columns(p6)
+    assert p6.sql("SELECT name FROM pragma_table_info('PROJECT') WHERE name = 'LAST_RECALC_DATE'")
+    res, _, upper = export(p6, tmp_path, "upper.html", weight=weight)
+    assert res["headline"]["data_date"] == "2026-03-02" and res["baseline"] == "DEMO-A-BL"
+    for k in ("project", "totals", "acts", "wbs", "links", "curves", "cost"):
+        assert upper[k] == lower[k], k
+
+
 def total_ok(d) -> bool:
     t = d["totals"]
     got = sum(sum(c[0][1:]) for c in d["curves"] if c[0])
