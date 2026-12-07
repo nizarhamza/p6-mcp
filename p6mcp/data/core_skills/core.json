@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "catalog": "nizarhamza/p6-mcp-shop",
-  "commit": "932c5508e5ba47b47856215cc2eaaf9a429b5e37",
+  "commit": "407eb4ca34891f2ff24a6fc430628611327af245",
   "skills": [
     {
       "name": "baseline-variance",
@@ -30,8 +30,8 @@
     },
     {
       "name": "logic-date-integrity",
-      "version": 5,
-      "sha256": "93b4801c5fae37a8bcfc04cfef6e6b551cd48acf7f62f09caef82443da34e22b"
+      "version": 6,
+      "sha256": "f4089a8ef8b35f2229e37cc5548647dfaccc9265df6e4b590920edbcf1edcc6e"
     },
     {
       "name": "lookahead-brief",
@@ -65,8 +65,8 @@
     },
     {
       "name": "schedule-risk",
-      "version": 6,
-      "sha256": "301b307aa4d9bc631ae8bac1e56d6394ece43bfb0722699dac85aad0f84fd510"
+      "version": 7,
+      "sha256": "cc2941c2f0b9cc7488fb4580e63d9898a96a29cd414c9a367bc6c9de05a83e58"
     },
     {
       "name": "time-impact-analysis",
