@@ -5,6 +5,11 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+## [4.4.1] - 2026-12-07
+
+4.4.1: `p6_export_html_dashboard` now works on real P6 databases. Nothing else changes: 4.4 calls work as
+they did. 84 tools.
+
 ### Fixed
 
 - `p6_export_html_dashboard` refused every project of a real P6 database with "has no data date: schedule it in P6
