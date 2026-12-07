@@ -5,6 +5,13 @@ All notable changes to MCP for Primavera P6 (called P6 MCP before 2.0). The form
 
 ## [Unreleased]
 
+### Fixed
+
+- `p6_export_html_dashboard` refused every project of a real P6 database with "has no data date: schedule it in P6
+  (F9) first", even right after an F9 (4.3.0 and 4.4.0). P6 declares its column names in upper case, and the
+  dashboard read the project and activity rows as dictionaries keyed in that case; it now reads them in lower case,
+  as the other tools do. The tests now also run the export on a database whose columns are in upper case.
+
 ## [4.4.0] - 2026-12-04
 
 4.4: engine and validation fixes found on real schedules. The CPM engine (version 25) finishes an activity as P6

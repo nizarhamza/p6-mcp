@@ -24,7 +24,9 @@ from typing import Any, Mapping, Optional, Sequence
 
 from p6mcp import __version__ as P6MCP_VERSION
 from p6mcp.core.calendar import _calendars
-from p6mcp.core.db import _act_from, _alive, _baseline_pid, _cols, _days, _db_dt, _project_hpd, _project_id
+from p6mcp.core.db import (
+    _act_from, _alive, _baseline_pid, _cols, _days, _db_dt, _dict, _project_hpd, _project_id,
+)
 from p6mcp.core.engine import GAP_TOL_H, _Net
 from p6mcp.core.reporting import (
     ETC_FORMULAS, _cum, _curve_items, _etc_setting, _ev_map, _ev_pct, _expense_rows, _measure_rows, _period_edges,
@@ -123,7 +125,7 @@ def _activity_rows(con, pid: int, measure: str) -> dict[int, list]:
     remaining over its remaining dates, on the activity's calendar, as an assignment without a resource curve."""
     out: dict[int, list] = {}
     for t in con.execute(_act_from(con), (pid,)):
-        t = dict(t)
+        t = _dict(t)
         kind, st = t["task_type"], t["status_code"]
         if kind in NO_WEIGHT_TYPES or (measure == "duration" and kind in ("TT_Mile", "TT_FinMile")):
             continue
@@ -302,8 +304,10 @@ def build_dataset(con, project: str, baseline: Optional[str] = None, weight: str
             notes.append(_t("Baseline: the other project of the XER files (no baseline link in the files)."))
     if bid is None:
         notes.append(_t("No baseline: planned values use the project's own planned dates."))
-    prj = dict(con.execute("SELECT * FROM PROJECT WHERE proj_id = ?", (pid,)).fetchone())
-    bprj = dict(con.execute("SELECT * FROM PROJECT WHERE proj_id = ?", (bid,)).fetchone()) if bid is not None else None
+    # _dict: lowercase keys (P6 declares its columns in upper case; dict() would keep that case)
+    prj = _dict(con.execute("SELECT * FROM PROJECT WHERE proj_id = ?", (pid,)).fetchone())
+    bprj = (_dict(con.execute("SELECT * FROM PROJECT WHERE proj_id = ?", (bid,)).fetchone()) if bid is not None
+            else None)
     dd = _db_dt(prj.get("last_recalc_date"))
     if dd is None:
         raise ExtractError(_t("{project} has no data date: schedule it in P6 (F9) first.", project=project))
@@ -360,8 +364,8 @@ def build_dataset(con, project: str, baseline: Optional[str] = None, weight: str
                              + _alive(con, "TASK") + " ORDER BY task_id DESC", (bid,)):
             bl_dates[r["task_code"]] = (_db_dt(r["s"]), _db_dt(r["f"]))
 
-    tasks = [dict(r) for r in con.execute(_act_from(con) + " ORDER BY COALESCE(t.act_start_date, "
-                                          "t.early_start_date), t.task_code, t.task_id", (pid,))]
+    tasks = [_dict(r) for r in con.execute(_act_from(con) + " ORDER BY COALESCE(t.act_start_date, "
+                                           "t.early_start_date), t.task_code, t.task_id", (pid,))]
     if not tasks:
         raise ExtractError(_t("{project} has no activities.", project=project))
     nodes = _wbs_tree(con, pid, _name_sep(con, pid))
